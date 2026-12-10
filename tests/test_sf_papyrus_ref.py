@@ -110,6 +110,14 @@ class Check(unittest.TestCase):
                 self.assertEqual({x["severity"] for x in f}, {"warning"})
                 self.assertEqual(code, 0)
 
+    def test_own_global_function_is_not_an_official_one(self):
+        # SfprOwnUtil declares its own global Error and Notification (also official names) and calls them,
+        # bare and as SfprOwnUtil.Error(); none of those is the official function.
+        for name in ("SfprOwnUtil.psc", "SfprOwnUtil.pex"):
+            code, f = self.findings(os.path.join(FIX, name))
+            self.assertEqual(f, [], name)
+            self.assertEqual(code, 0, name)
+
     def test_allow(self):
         _, f = self.findings(os.path.join(FIX, "SfprFixture.pex"), "--allow", "debug.trace,Debug.Notification")
         self.assertEqual({x["call"] for x in f}, {"Utility.Wait", "Game.Warning", "Debug.MessageBox"})

@@ -865,6 +865,8 @@ class Checker:
                 chain = self.chain_of(val, own)
             elif kind == "var":
                 base = val.rstrip("[]")
+                if base.lower() == own[0].lower() and not val.endswith("[]") and c["name"].lower() in info["own"]:
+                    continue  # OwnScript.Name(): the script's own function, not an official one of that name
                 if base.lower() in c["types"]:
                     t = c["types"][base.lower()]
                     chain = self.chain_of(t.rstrip("[]") if val.endswith("[]") else t, own)
@@ -898,6 +900,8 @@ class Checker:
                     if op not in ("callmethod", "callstatic", "callparent"):
                         continue
                     if op == "callstatic":
+                        if args[0][1].lower() == own[0].lower() and args[1][1].lower() in own_fns:
+                            continue  # the script's own global function
                         name, chain = args[1][1], self.chain_of(args[0][1], own)
                     elif op == "callparent":
                         name, chain = args[0][1], self.local.chain(own[1]) if own[1] else []
