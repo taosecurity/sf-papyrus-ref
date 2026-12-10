@@ -459,6 +459,11 @@ def cmd_build_local(ref, a):
         print(f"Error: no .psc scripts in {path}. Pass the folder that holds Debug.psc, or ContentResources.zip.",
               file=sys.stderr)
         return 2
+    why = out_problem(a.cache, [path] if os.path.isfile(path) else [])
+    if why:
+        print(f"Error: --cache {a.cache} {why}. Pass --cache <a .json file in a folder you can write to>.",
+              file=sys.stderr)
+        return 2
     tmp = a.cache + ".tmp"
     try:
         os.makedirs(os.path.dirname(os.path.abspath(a.cache)), exist_ok=True)
@@ -1134,6 +1139,39 @@ def mcp_handle(ref, a, method, msg_id, params):
         mcp_reply(msg_id, error={"code": -32601, "message": f"Method not found: {method}"})
 
 
+MOD_FILE_EXTENSIONS = (".esm", ".esp", ".esl", ".ba2", ".zip", ".7z", ".rar", ".strings", ".dlstrings", ".ilstrings",
+                       ".pex", ".psc", ".dll")
+
+
+def out_problem(path, inputs):
+    """Why a file this tool would write must not be written (None when it is fine). A log or cache that named a mod
+    file, a link to one of the run's own inputs or a stream would destroy it, and the file is opened for writing
+    before anything is read."""
+    shown = path.rstrip(". ")
+    if shown.lower().endswith(MOD_FILE_EXTENSIONS):
+        return "is a mod or script file name, which this option never writes"
+    if os.name == "nt" and ":" in os.path.splitdrive(path)[1]:
+        return "names an alternate data stream (it has a colon)"
+    if os.path.isdir(path):
+        return "is a folder"
+    for other in inputs:
+        try:
+            if other and os.path.exists(path) and os.path.exists(other) and os.path.samefile(path, other):
+                return f"is the same file as {other}, which this run reads"
+        except OSError:
+            pass
+    return None
+
+
+def run_inputs(a):
+    """The files a command line reads, for out_problem."""
+    found = [getattr(a, "data", None), getattr(a, "sources", None)]
+    if not (getattr(a, "no_local", False) or a.cmd == "build-local"):
+        found.append(getattr(a, "cache", None))
+    found += list(getattr(a, "paths", None) or [])
+    return [x for x in found if x and os.path.isfile(x)]
+
+
 def setup_logging(a):
     """Warnings always reach stderr; --verbose adds the details; --log writes everything to a file.
     Returns an error message when the log file can't be opened."""
@@ -1148,6 +1186,9 @@ def setup_logging(a):
     console.setFormatter(fmt)
     log.addHandler(console)
     if a.log:
+        why = out_problem(a.log, run_inputs(a))
+        if why:
+            return (f"--log {a.log} {why}. Pass --log <a new .log or .txt file in a folder you can write to>.")
         try:
             fh = logging.FileHandler(a.log, mode="w", encoding="utf-8")
         except OSError as e:
