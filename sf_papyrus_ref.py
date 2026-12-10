@@ -39,6 +39,7 @@ import logging
 import os
 import re
 import sys
+import unicodedata
 import zipfile
 
 VERSION = "0.2.4"
@@ -67,6 +68,45 @@ def _load(name):
 pexread = _load("pexread")
 pscread = _load("pscread")
 htmlsite = _load("htmlsite")
+
+
+def safe_text(text):
+    """text with every control, line-separator and invisible format character (an escape code, a bidi mark, a
+    zero-width space, U+2028) written as a visible \\uXXXX escape. Line breaks and tabs stay, so the layout is kept.
+    The escapes are valid inside a JSON string too. Names from a script, a path or the command line reach the
+    terminal only through this."""
+    if text.isascii() and text.isprintable():
+        return text
+    out = []
+    for ch in text:
+        if ch not in "\n\r\t" and unicodedata.category(ch) in ("Cc", "Cf", "Zl", "Zp"):
+            n = ord(ch)
+            if n > 0xFFFF:
+                n -= 0x10000
+                out.append("\\u%04x\\u%04x" % (0xD800 + (n >> 10), 0xDC00 + (n & 0x3FF)))
+            else:
+                out.append("\\u%04x" % n)
+        else:
+            out.append(ch)
+    return "".join(out)
+
+
+def one_line(text):
+    """safe_text, with line breaks escaped too: a name that holds a line break can't fake a line of output."""
+    return safe_text(str(text)).replace("\n", "\\u000a").replace("\r", "\\u000d")
+
+
+class SafeStream:
+    """Wraps stdout or stderr: everything written goes through safe_text."""
+
+    def __init__(self, stream):
+        self._stream = stream
+
+    def write(self, text):
+        return self._stream.write(safe_text(text).replace("\r", "\\u000d"))
+
+    def __getattr__(self, name):
+        return getattr(self._stream, name)
 
 
 class DataError(Exception):
@@ -339,12 +379,12 @@ def cmd_lookup(ref, a):
                   "local_cache": local.path if local.doc else None, "note": note})
         return 0 if found else 1
     if not found:
-        print(f"{a.name}: {note}")
+        print(f"{one_line(a.name)}: {one_line(note)}")
         if near and not elsewhere:
             print("Did you mean: " + ", ".join(near))
         return 1
     if via:
-        print(f"{a.name} is inherited from {via}:")
+        print(f"{one_line(a.name)} is inherited from {via}:")
     for e in hits:
         print(f"{e['script']}.{e['name']}  ({e['kind']})")
         if e.get("signature"):
@@ -390,7 +430,7 @@ def cmd_script(ref, a):
         return 0 if s else 1
     if not s:
         near = difflib.get_close_matches(a.script, list(ref.scripts.values()), n=5)
-        print(f"{a.script}: no script by that name in the official list."
+        print(f"{one_line(a.script)}: no script by that name in the official list."
               + (" Did you mean: " + ", ".join(near) if near else ""))
         return 1
     if not items:
@@ -409,7 +449,7 @@ def cmd_script(ref, a):
 
 def cmd_list(ref, a):
     if a.script and not ref.script_name(a.script):
-        print(f"{a.script}: no script by that name in the official list.", file=sys.stderr)
+        print(f"{one_line(a.script)}: no script by that name in the official list.", file=sys.stderr)
         return 2
     items = ref.with_flag(a.flag, a.script)
     if a.json:
@@ -976,9 +1016,9 @@ def cmd_check(ref, a):
     else:
         for x in findings:
             low = "" if x["confidence"] == "exact" else f" [{x['confidence']}]"
-            print(f"{x['file']}:{x['line']}: {x['severity']}: {x['message']}{low}")
+            print(one_line(f"{x['file']}:{x['line']}: {x['severity']}: {x['message']}{low}"))
         for e in errors:
-            print(f"Error: {e}", file=sys.stderr)
+            print(one_line(f"Error: {e}"), file=sys.stderr)
         errs = sum(x["severity"] == "error" for x in findings)
         def many(k, word):
             return f"{k} {word}" + ("" if k == 1 else "s")
@@ -1180,7 +1220,10 @@ def setup_logging(a):
         h.close()
     log.setLevel(logging.DEBUG)
     log.propagate = False
-    fmt = logging.Formatter("%(levelname)s %(message)s")
+    class SafeFormatter(logging.Formatter):
+        def format(self, record):
+            return safe_text(super().format(record))
+    fmt = SafeFormatter("%(levelname)s %(message)s")
     console = logging.StreamHandler(sys.stderr)
     console.setLevel(logging.DEBUG if a.verbose else logging.WARNING)
     console.setFormatter(fmt)
@@ -1290,6 +1333,10 @@ def run():
             os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
         except OSError:
             pass
+    for stream in (sys.stdout, sys.stderr):  # a name the console's code page can't show is escaped, not a crash
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="backslashreplace")
+    sys.stdout, sys.stderr = SafeStream(sys.stdout), SafeStream(sys.stderr)
     try:
         code = main()
     except OSError as e:
