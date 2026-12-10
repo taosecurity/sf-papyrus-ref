@@ -287,6 +287,8 @@ The tool ships **no** text from the wiki, **no** signatures and **no** script so
 - The release zip's `sf-papyrus-ref.cmd` has LF line endings; cmd.exe runs it fine.
 - With `--strict`, an `--allow` entry for one script's function also hides a same-named function on other scripts.
 - A character the Windows console's code page can't show (such as Japanese text) is written as a `\uXXXX` escape, never a crash.
+- A `--data` or `--cache` file is checked only for its overall shape. A hand-edited file with the right outline but wrong entries inside can still stop the tool with an error message and a traceback. Files the tool wrote itself are fine.
+- A line break inside a name given on the command line is escaped in `check` findings, but can still start a new line in the `--log` file and in some `Did you mean` lines.
 
 ## Similar tools
 
