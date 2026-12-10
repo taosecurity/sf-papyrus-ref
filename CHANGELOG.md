@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.2.5 (unreleased)
+
+### What's new
+
+- **Shared test cases.** The tool now passes the shared bad-input cases (wrong file shapes, odd names, output files).
+
+### Fixes
+
+- **A script's own global function is no longer matched to an official one.** A call such as `SfprOwnUtil.Notify()`, where `SfprOwnUtil` is the script being checked and defines its own global `Notify`, was looked up as if it were an official function of the same name. `check` and `script` now skip it in `.psc` and `.pex` files.
+- **More logging calls are warnings under `--creations`.** `Debug.TraceAndBox`, `Debug.TraceConditional`, `Debug.TraceConditionalGlobal`, `Debug.TraceFunction`, `Debug.TraceLog` and `Debug.TraceSelf` join `Debug.Trace`, `Debug.TraceUser`, `Debug.OpenUserLog`, `Debug.Notification` and `Debug.MessageBox`: consoles ignore them, so they are warnings, not errors.
+- **A damaged `--data` or `--cache` file no longer gives a traceback.** One of the wrong type, or nested 20,000 deep, is refused with a message naming the file (`--data`, exit 2) or skipped with a warning (`--cache`).
+- **`--log` and `--cache` can no longer overwrite an input.** They refuse a mod or script file name, a stream name, a folder, or the same file as an input of the run.
+- **Odd characters in names are shown as escapes.** Controls, bidi and zero-width characters and line breaks are written as `\uXXXX`, so a name can't fake an output line, and a name the console can't show no longer raises an error.
+- **One Python version in the README** (3.9 or newer), as in AGENTS.md and the CI tests.
+- **The release job can be rerun** and never replaces a file that is already published.
+
+### Example
+
+    > sf-papyrus-ref check Scripts\Source --creations
+    sf-papyrus-ref 0.2.5 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
+    Scripts\Source\SfprExample\SfprDemoQuest.psc:12: warning: Debug.TraceLog is DebugOnly: consoles ignore it, so Xbox and PlayStation players see nothing
+    It checked 2 files and found 0 errors and 1 warning.
+
 ## 0.2.4 (2026-11-24)
 
 ### Fixes
