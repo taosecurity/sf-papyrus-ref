@@ -175,10 +175,13 @@ class Local:
             return
         try:
             with open(path, encoding="utf-8") as f:
-                self.doc = json.load(f)
-            self.scripts = self.doc.get("scripts", {})
+                doc = json.load(f)
+            if not isinstance(doc, dict) or not isinstance(doc.get("scripts", {}), dict):
+                raise ValueError("it is not a local cache from build-local")
+            self.doc = doc
+            self.scripts = doc.get("scripts", {})
             log.debug("Read local cache %s: %d scripts from %s", path, len(self.scripts), self.doc.get("sources"))
-        except (OSError, ValueError) as e:
+        except (OSError, ValueError, RecursionError) as e:  # a file nested too deep raises RecursionError
             log.warning("Local cache %s could not be read (%s); run build-local again.", path, e)
 
     def member(self, script, name):
@@ -211,9 +214,9 @@ class Ref:
                 self.doc = json.load(f)
         except FileNotFoundError:
             raise DataError(f"{path} is missing. Reinstall sf-papyrus-ref, or pass --data <official-names.json>.")
-        except (OSError, ValueError) as e:
+        except (OSError, ValueError, RecursionError) as e:
             raise DataError(f"{path} could not be read ({e}). Reinstall sf-papyrus-ref, or pass --data <file>.")
-        if self.doc.get("format") != 1 or not isinstance(self.doc.get("entries"), list):
+        if not isinstance(self.doc, dict) or self.doc.get("format") != 1 or not isinstance(self.doc.get("entries"), list):
             raise DataError(f"{path} is not an sf-papyrus-ref name list (format 1).")
         self.entries = self.doc["entries"]
         self.scripts = {s.lower(): s for s in self.doc.get("scripts", [])}
