@@ -99,6 +99,19 @@ class Check(unittest.TestCase):
                              {"Debug.Trace": "warning", "Debug.QuitGame": "error"})
             self.assertEqual(code, 1)
 
+    def test_creations_logging_calls_are_warnings(self):
+        calls = ("OpenUserLog(\"x\")", "TraceUser(\"x\", \"y\")", "TraceStack(\"z\")", "CloseUserLog(\"x\")")
+        with tempfile.TemporaryDirectory() as t:
+            p = os.path.join(t, "Logger.psc")
+            with open(p, "w", encoding="utf-8") as f:
+                f.write("Scriptname Logger extends Quest\nEvent OnQuestInit()\n"
+                        + "".join(f"\tDebug.{c}\n" for c in calls) + "EndEvent\n")
+            code, f = self.findings(p, "--creations")
+            self.assertEqual({x["call"]: x["severity"] for x in f},
+                             {"Debug.OpenUserLog": "warning", "Debug.TraceUser": "warning",
+                              "Debug.TraceStack": "warning", "Debug.CloseUserLog": "warning"})
+            self.assertEqual(code, 0)
+
     def test_warnings_alone_exit_0(self):
         with tempfile.TemporaryDirectory() as t:
             p = os.path.join(t, "Quiet.psc")

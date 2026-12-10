@@ -21,7 +21,7 @@ Flags: latent, nondelayed, debugonly, betaonly, invsafe (Latent, Non-delayed, De
 Options (after the command): --json (machine-readable output), --quiet (no byline), --verbose (log to stderr),
 --log <file> (log to a file), --data <file> (another official-names.json), --cache <file> (the local cache;
 default %LOCALAPPDATA%\\sf-papyrus-ref\\local.json, or ~/.cache/sf-papyrus-ref/local.json), --no-local.
-check also takes --allow Script.Name (never report it), --creations (DebugOnly is an error, except Debug.Trace, Debug.Notification and Debug.MessageBox) and --strict.
+check also takes --allow Script.Name (never report it), --creations (DebugOnly is an error, except the Debug logging and on-screen calls such as Debug.Trace, Debug.TraceUser, Debug.Notification and Debug.MessageBox) and --strict.
 
 The shipped list holds names, flags and links to the official Creation Kit wiki only. It never guesses: a name
 that is not in the list is reported as not found, with near matches. Signatures come only from your own sources.
@@ -747,8 +747,11 @@ RULES = {
 }
 # DebugOnly calls that only do nothing on consoles. With --creations they stay warnings; any other DebugOnly call
 # (QuitGame, ExecuteConsole, SetGodMode ...) is an error. sf-mod-check's creations-debug rule warns about the same
-# on-screen calls and does not report Debug.Trace.
-CONSOLE_IGNORED = {"debug.trace", "debug.notification", "debug.messagebox"}
+# on-screen calls and does not report Debug.Trace. The logging calls (the Trace family and the user-log calls) are
+# in the same group: a mod that logs is not broken, its log is just empty on consoles.
+CONSOLE_IGNORED = {"debug." + n for n in (
+    "trace", "notification", "messagebox", "traceuser", "openuserlog", "closeuserlog", "tracestack", "traceandbox",
+    "traceconditional", "traceconditionalglobal", "tracefunction", "tracelog", "traceself")}
 
 
 class Checker:
@@ -1194,7 +1197,7 @@ def parser():
     p.add_argument("paths", nargs="+", help=".psc or .pex files, or folders searched below them")
     p.add_argument("--allow", action="append", metavar="SCRIPT.NAME",
                    help="calls never reported, for example Debug.Trace (repeat, or separate with commas)")
-    p.add_argument("--creations", action="store_true", help="report DebugOnly calls as errors (console players), except Debug.Trace, Debug.Notification and Debug.MessageBox, which stay warnings")
+    p.add_argument("--creations", action="store_true", help="report DebugOnly calls as errors (console players), except the Debug logging and on-screen calls (Debug.Trace, Debug.TraceUser, Debug.Notification, Debug.MessageBox ...), which stay warnings")
     p.add_argument("--strict", action="store_true",
                    help="also report a name-only match when only some scripts with that name carry the flag")
     sub.add_parser("mcp", parents=[common], help="run as a read-only MCP server on stdin and stdout (for AI agents)")

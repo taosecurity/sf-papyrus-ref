@@ -58,7 +58,7 @@ It prints `Debug.Notification  (function)`, then `Flags: DebugOnly`, and exits w
 
   In each of the two files, it finds `Debug.Notification` and `Debug.MessageBox` (DebugOnly; the second is in a property's Set handler), `Utility.Wait` in a loop (Latent) and `Game.Warning` (BetaOnly). It exits with code 1.
 
-- Before a Bethesda Creations upload, check with DebugOnly as an error (`Debug.Trace`, `Debug.Notification` and `Debug.MessageBox` stay warnings, so no `--allow` is needed for them):
+- Before a Bethesda Creations upload, check with DebugOnly as an error (the Debug logging and on-screen calls, such as `Debug.Trace`, `Debug.TraceUser` and `Debug.MessageBox`, stay warnings, so no `--allow` is needed for them):
 
       python -I sf_papyrus_ref.py check "<mod folder>" --creations --json
 
