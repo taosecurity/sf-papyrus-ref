@@ -8,11 +8,11 @@
 
 ### Fixes
 
-- **A script's own global function is no longer matched to an official one.** A call such as `SfprOwnUtil.Notify()`, where `SfprOwnUtil` is the script being checked and defines its own global `Notify`, was looked up as if it were an official function of the same name. `check` and `script` now skip it in `.psc` and `.pex` files.
-- **More logging calls are warnings under `--creations`.** `Debug.TraceAndBox`, `Debug.TraceConditional`, `Debug.TraceConditionalGlobal`, `Debug.TraceFunction`, `Debug.TraceLog` and `Debug.TraceSelf` join `Debug.Trace`, `Debug.TraceUser`, `Debug.OpenUserLog`, `Debug.Notification` and `Debug.MessageBox`: consoles ignore them, so they are warnings, not errors.
+- **A script's own global function is no longer matched to an official one.** A call such as `SfprOwnUtil.Notify()`, where `SfprOwnUtil` is the script being checked and defines its own global `Notify`, was looked up as if it were an official function of the same name. `check` now skips it in `.psc` and `.pex` files.
+- **More logging calls are warnings under `--creations`.** `Debug.TraceAndBox`, `Debug.TraceConditional`, `Debug.TraceConditionalGlobal`, `Debug.TraceFunction`, `Debug.TraceLog` and `Debug.TraceSelf` join `Debug.Trace`, `Debug.TraceUser`, `Debug.TraceStack`, `Debug.OpenUserLog`, `Debug.CloseUserLog`, `Debug.Notification` and `Debug.MessageBox`: consoles ignore them, so they are warnings, not errors.
 - **A damaged `--data` or `--cache` file no longer gives a traceback.** One of the wrong type, or nested 20,000 deep, is refused with a message naming the file (`--data`, exit 2) or skipped with a warning (`--cache`).
-- **`--log` and `--cache` can no longer overwrite an input.** They refuse a mod or script file name, a stream name, a folder, or the same file as an input of the run.
-- **Odd characters in names are shown as escapes.** Controls, bidi and zero-width characters and line breaks are written as `\uXXXX`, so a name can't fake an output line, and a name the console can't show no longer raises an error.
+- **`--log` and `--cache` can no longer overwrite an input.** They refuse a mod or script file name, a stream name, a folder, or the same file as an input of the run (`--cache` also refuses the `--log` file).
+- **Odd characters in names are shown as escapes.** Controls, bidi and zero-width characters and line breaks are written as `\uXXXX`, so a name in a finding or a heading can't fake an output line, and a name the console (or the MCP server's output) can't show no longer raises an error.
 - **One Python version in the README** (3.9 or newer), as in AGENTS.md and the CI tests.
 - **The release job can be rerun** and never replaces a file that is already published.
 

@@ -499,7 +499,7 @@ def cmd_build_local(ref, a):
         print(f"Error: no .psc scripts in {path}. Pass the folder that holds Debug.psc, or ContentResources.zip.",
               file=sys.stderr)
         return 2
-    why = out_problem(a.cache, [path] if os.path.isfile(path) else [])
+    why = out_problem(a.cache, run_inputs(a) + [path, a.log])  # the data file, the sources and the open log are not ours to replace
     if why:
         print(f"Error: --cache {a.cache} {why}. Pass --cache <a .json file in a folder you can write to>.",
               file=sys.stderr)
@@ -1121,7 +1121,8 @@ def cmd_mcp(ref, a):
     log.info("MCP server ready (data %s, local cache %s)", ref.path, a.local.path if a.local.doc else "none")
     for stream in (sys.stdin, sys.stdout):
         if hasattr(stream, "reconfigure"):
-            stream.reconfigure(encoding="utf-8", newline="\n")  # MCP messages are UTF-8 on every OS
+            # MCP messages are UTF-8 on every OS; a name that can't be encoded is escaped, not an internal error
+            stream.reconfigure(encoding="utf-8", newline="\n", errors="backslashreplace" if stream is sys.stdout else "strict")
     for raw in sys.stdin:
         raw = raw.strip()
         if not raw:
