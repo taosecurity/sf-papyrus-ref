@@ -2,3 +2,5 @@
 *.cmd text eol=crlf
 *.zip binary
 *.pex binary
+
+tests/shared/** -text

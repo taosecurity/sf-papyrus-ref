@@ -1,0 +1,56 @@
+{
+  "tool": "sf-papyrus-ref",
+  "shared_version": 1,
+  "sets": [
+    "out-paths",
+    "damaged-inputs",
+    "terminal-text",
+    "paths-and-programs"
+  ],
+  "skipped_sets": {
+    "damaged-plugins": "the tool reads no plugins"
+  },
+  "exit_codes": {
+    "ok": [
+      0
+    ],
+    "finding": [
+      1
+    ],
+    "refuse": [
+      2
+    ]
+  },
+  "not_applicable": {
+    "out-inside-cleaned-folder": "the tool empties no folder: html refuses a folder it did not write, and --log and --cache name files",
+    "p-normal": "the tool starts no program and searches no PATH",
+    "p-cwd-planted-path-has-real": "the tool starts no program and searches no PATH",
+    "p-cwd-planted-only": "the tool starts no program and searches no PATH",
+    "p-dot-entry": "the tool starts no program and searches no PATH",
+    "p-empty-entry": "the tool starts no program and searches no PATH",
+    "p-relative-entry": "the tool starts no program and searches no PATH",
+    "p-quoted-entry": "the tool starts no program and searches no PATH",
+    "p-path-order": "the tool starts no program and searches no PATH",
+    "p-name-with-extension": "the tool starts no program and searches no PATH",
+    "p-given-path": "the tool starts no program and searches no PATH",
+    "p-system-tool": "the tool starts no program and searches no PATH",
+    "s-trailing-backslash": "the tool compares no two folder spellings",
+    "s-trailing-slash": "the tool compares no two folder spellings",
+    "s-mixed-slashes": "the tool compares no two folder spellings",
+    "s-case-windows": "the tool compares no two folder spellings",
+    "s-case-posix": "the tool compares no two folder spellings",
+    "s-dot-segments": "the tool compares no two folder spellings",
+    "s-double-separator": "the tool compares no two folder spellings",
+    "s-long-path-prefix": "the tool compares no two folder spellings",
+    "s-unc-trailing": "the tool compares no two folder spellings",
+    "s-different-folder": "the tool compares no two folder spellings",
+    "s-inside-true": "the tool compares no two folder spellings",
+    "s-inside-other-case": "the tool compares no two folder spellings",
+    "s-inside-prefix-trap": "the tool compares no two folder spellings",
+    "s-inside-itself": "the tool compares no two folder spellings",
+    "c-case-twin-folders": "the tool searches no folder by name"
+  },
+  "known_limits": {
+    "t-plain-unicode": "C: a character the Windows console's code page can't show (such as Japanese text) is written as a \\uXXXX escape, never a crash."
+  }
+}
