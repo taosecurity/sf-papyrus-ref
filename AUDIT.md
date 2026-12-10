@@ -2,6 +2,12 @@
 
 Backfilled on 2026-12-04 from our review notes; each review ran on the date in its heading.
 
+## Release review of 0.2.5 (2026-12-10)
+
+- `/code-review high` ran two rounds on the changes since v0.2.4. Round 1 (v0.2.4..e71318b) found 3 blocking problems. They were fixed in a2e1847: `build-local --cache` now refuses the `--data` and `--log` files, MCP output escapes a name it can't encode, and the CHANGELOG now matches the code. Round 2 (v0.2.4..a2e1847) found 0 blocking problems.
+- `/security-review` ran one round on v0.2.4..a2e1847 and found 0 problems.
+- The README's Known limits section lists the known leftovers, including hand-edited data files and line breaks in logged names.
+
 ## Full-source review of 0.2.4 (2026-11-27)
 
 - Two reviews of the whole source at the released tag: `/code-review high` and `/security-review`. Our review notes call this Round 3.
