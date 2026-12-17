@@ -42,7 +42,7 @@ import sys
 import unicodedata
 import zipfile
 
-VERSION = "0.2.5"
+VERSION = "0.2.6"
 AUTHOR = "Richard Bejtlich"
 LICENSE = "MIT"
 URL = "https://github.com/taosecurity/sf-papyrus-ref"

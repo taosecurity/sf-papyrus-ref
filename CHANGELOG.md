@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.6 (unreleased)
+
+### What's new
+
+- **Python 3.11 or newer.** The README, AGENTS.md and the CI tests now name Python 3.11 as the minimum. Python 3.9 and 3.10 are no longer supported.
+
+### Example
+
+    > sf-papyrus-ref check Scripts\Source --creations
+    sf-papyrus-ref 0.2.6 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
+    Scripts\Source\SfprExample\SfprDemoQuest.psc:12: warning: Debug.TraceLog is DebugOnly: consoles ignore it, so Xbox and PlayStation players see nothing
+    It checked 2 files and found 0 errors and 1 warning.
+
+### Changes
+
+- **Python 3.11 minimum.** CI runs the tests on Python 3.11 and 3.13, on Windows and Ubuntu.
+- **CI actions are pinned by commit.** `checkout`, `setup-python`, `upload-artifact` and `download-artifact` use full commit hashes, with the version in a comment.
+
 ## 0.2.5 (2026-12-10)
 
 ### What's new
