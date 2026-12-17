@@ -2,6 +2,12 @@
 
 Backfilled on 2026-12-04 from our review notes; each review ran on the date in its heading.
 
+## Release review of 0.2.6 (2026-12-17)
+
+- `/code-review high` ran one round on the changes since v0.2.5 (v0.2.5..e3ab882) and found 0 blocking problems. A rerun was also clean.
+- `/security-review` ran one round on v0.2.5..e3ab882 and found 0 problems. All four pinned CI action SHAs were checked against their release tags.
+- Nothing was found, so nothing was fixed. The release changes the Python minimum to 3.11, the CI matrix and the action pins; the tool's code behavior is unchanged.
+
 ## Release review of 0.2.5 (2026-12-10)
 
 - `/code-review high` ran two rounds on the changes since v0.2.4. Round 1 (v0.2.4..e71318b) found 3 blocking problems. They were fixed in a2e1847: `build-local --cache` now refuses the `--data` and `--log` files, MCP output escapes a name it can't encode, and the CHANGELOG now matches the code. Round 2 (v0.2.4..a2e1847) found 0 blocking problems.
