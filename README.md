@@ -52,9 +52,9 @@ The five flags come from the official wiki: Latent, Non-delayed, DebugOnly, Beta
 
 ## Install
 
-sf-papyrus-ref needs Python 3.9 or newer, on Windows or Linux. There's nothing else to install, because it uses Python's standard library only.
+sf-papyrus-ref needs Python 3.11 or newer, on Windows or Linux. There's nothing else to install, because it uses Python's standard library only.
 
-1. Install Python 3.9 or newer from [python.org](https://www.python.org/downloads/). On the first screen of the installer, tick **Add python.exe to PATH**. To check that it worked, open a new Command Prompt and type `python --version`. It should print a version number.
+1. Install Python 3.11 or newer from [python.org](https://www.python.org/downloads/). On the first screen of the installer, tick **Add python.exe to PATH**. To check that it worked, open a new Command Prompt and type `python --version`. It should print a version number.
 2. Download `sf-papyrus-ref-0.2.5.zip` and its `.sha256` file from the [releases page](https://github.com/taosecurity/sf-papyrus-ref/releases).
 3. Check the zip. On Windows, run `certutil -hashfile sf-papyrus-ref-0.2.5.zip SHA256` and compare the result with the `.sha256` file. On Linux, run `sha256sum -c sf-papyrus-ref-0.2.5.zip.sha256`.
 4. Unzip it. In File Explorer, right-click the zip, choose **Extract All** and pick a folder, for example `C:\Tools`. The zip holds the files directly, so Windows makes one folder named after the zip, `C:\Tools\sf-papyrus-ref-0.2.5`, and nothing is nested inside it. On Linux, run `unzip sf-papyrus-ref-0.2.5.zip -d sf-papyrus-ref-0.2.5`. Keep its files together.

@@ -744,7 +744,7 @@ def how_section(scripts, n_members, n_calls, sources, stamp, game, ck, earlier=F
         "<code>html</code>, which made this site, it has these commands:</p><ul>"
         + "".join(f"<li><code>{esc(c)}</code> {esc(d)}</li>" for c, d in commands) + "</ul>"
         '<h3>How to make your own copy</h3><ol>'
-        f'<li>Install Python 3.9 or newer, and download sf-papyrus-ref from its '
+        f'<li>Install Python 3.11 or newer, and download sf-papyrus-ref from its '
         f'<a href="{REPO}/releases" rel="noreferrer">releases page</a>.</li>'
         "<li>Install the Starfield Creation Kit from Steam, which brings the script sources.</li>"
         "<li>Run <code>sf-papyrus-ref html</code>, or <code>sf-papyrus-ref html --include-fragments</code> to add "

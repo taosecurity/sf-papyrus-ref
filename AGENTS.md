@@ -13,7 +13,7 @@ sf-papyrus-ref is an offline reference for Starfield's Papyrus scripting languag
 
 ## 2. Prerequisites
 
-- Python 3.9 or newer (tested on 3.9, 3.10 and 3.13). Standard library only. Windows or Linux.
+- Python 3.11 or newer (tested on 3.11 and 3.13). Standard library only. Windows or Linux.
 - Optional, for signatures: the Starfield Creation Kit from Steam, which provides `Tools\ContentResources.zip`.
 
 ## 3. Install
