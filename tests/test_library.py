@@ -174,6 +174,17 @@ class Library(unittest.TestCase):
                                           "  If (akWhat as SfprRoot).Halt()\n  EndIf\nEndFunction\n"})
         self.assertEqual(self.found()[2], [(4, "library-missing", "SfprRoot.Halt")])
 
+    def test_the_letter_case_of_as_does_not_matter(self):
+        write(self.lib, {"SfprRoot.psc": "Scriptname SfprRoot\nFunction Spin(float speed)\nEndFunction\n"})
+        for word in ("as", "As", "AS"):
+            with self.subTest(word):
+                write(self.user, {"SfprUser.psc": "Scriptname SfprUser extends Quest\nFunction Go(Form akWhat)\n"
+                                                  f"  (akWhat {word} SfprRoot).Halt()\n"
+                                                  f"  SfprMaker.Owner(akWhat {word} SfprRoot).Halt()\nEndFunction\n"})
+                _, doc, rows = self.found()
+                self.assertEqual(rows, [(3, "library-missing", "SfprRoot.Halt")])
+                self.assertEqual([(x["line"], x["call"]) for x in doc["not_typed"]], [(4, "Owner"), (4, "Halt")])
+
     def test_index_with_brackets_of_its_own(self):
         write(self.lib, {"SfprRoot.psc": "Scriptname SfprRoot\nFunction Spin(float speed)\nEndFunction\n"})
         write(self.user, {"SfprUser.psc": "Scriptname SfprUser extends Quest\nSfprRoot[] Property All Auto\n"
