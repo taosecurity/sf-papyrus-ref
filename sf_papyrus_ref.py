@@ -24,6 +24,8 @@ Options (after the command): --json (machine-readable output), --quiet (no bylin
 --log <file> (log to a file), --data <file> (another official-names.json), --cache <file> (the local cache;
 default %LOCALAPPDATA%\\sf-papyrus-ref\\local.json, or ~/.cache/sf-papyrus-ref/local.json), --no-local.
 check also takes --allow Script.Name (never report it), --creations (DebugOnly is an error, except the Debug logging and on-screen calls such as Debug.Trace, Debug.TraceUser, Debug.Notification and Debug.MessageBox) and --strict.
+check --library <folder> also holds your calls against one version of another author's script library (its .psc or
+.pex files): a missing function or other parameters is an error. It compares argument counts and names, not types.
 callers also takes --sources <folder or zip> and --show-source (print each source line too).
 
 The shipped list holds names, flags and links to the official Creation Kit wiki only. It never guesses: a name
@@ -811,8 +813,103 @@ CONSOLE_IGNORED = {"debug." + n for n in (
     "traceconditional", "traceconditionalglobal", "tracefunction", "tracelog", "traceself")}
 
 
+# ------------------------------------------------------------------ another author's library (check --library)
+
+def pex_declarations(data, name):
+    """The declarations in a compiled script, shaped like pscread.read_declarations. A .pex file keeps no default
+    values, so whether a parameter may be left out is not known (None)."""
+    out = []
+    for obj in pexread.read_pex(data, name)["objects"]:
+        members = {}
+        for f in obj["functions"]:
+            if f["debug"][1] == 0:  # not a property's Get or Set
+                sig = f"Function {f['name']}({', '.join(f'{t} {n}' for n, t in f['params'])})"
+                members.setdefault(f["name"].lower(), {"name": f["name"], "kind": "function", "sig": sig, "flags": [],
+                                                       "params": [(n, None) for n, _ in f["params"]]})
+        out.append({"name": obj["name"], "extends": obj["extends"], "flags": [], "members": list(members.values())})
+    return out
+
+
+def read_library(folder):
+    """(scripts, errors) for the .psc and .pex files below a library's folder. A script found both ways is read
+    from its .psc file, which says which parameters have a default."""
+    files = []
+    for dirpath, dirs, names in os.walk(folder):
+        dirs.sort()
+        files += [os.path.join(dirpath, n) for n in sorted(names) if n.lower().endswith((".psc", ".pex"))]
+    scripts, errors = {}, []
+    for f in sorted(files, key=lambda x: x.lower().endswith(".pex")):
+        rel = os.path.relpath(f, folder)
+        try:
+            with open(f, "rb") as fh:
+                data = fh.read()
+            if f.lower().endswith(".pex"):
+                found = pex_declarations(data, f)
+            else:
+                found = [pscread.read_declarations(data.decode("utf-8-sig", "replace"))]
+        except (OSError, pexread.PexError) as e:
+            errors.append(str(e) if isinstance(e, pexread.PexError) else f"{f}: {e.strerror or e}")
+            continue
+        for d in found:
+            key = d["name"].lower()
+            if key and key not in scripts:
+                d["file"] = rel.replace("\\", "/")
+                scripts[key] = d
+            else:
+                log.debug("Library: skipped %s (no script name, or already read)", rel)
+    return scripts, errors
+
+
+def params_of(member):
+    """[(name, has a default: True, False or None for not known)] for a function's declaration."""
+    if "params" in member:
+        return member["params"]
+    out = []
+    for p in pscread.split_args(member["sig"].partition("(")[2]):
+        m = re.match(rf"\s*{pscread.TYPE}\s+({pscread.IDENT})", p)
+        out.append((m.group(1) if m else p, "=" in p))
+    return out
+
+
+def params_problem(params, args):
+    """Why a call doesn't fit these parameters, or "". args is the list of argument texts from a .psc file, or the
+    number of arguments in a compiled call, which always passes every parameter."""
+    total = len(params)
+    needed = sum(not d for _, d in params)
+    takes = f"{total}" if needed == total or any(d is None for _, d in params) else f"{needed} to {total}"
+    if isinstance(args, int):
+        return "" if args == total else f"was compiled with {args} argument(s); the library's version takes {total}"
+    names = [n.lower() for n, _ in params]
+    named = {}
+    for a in args:
+        m = re.match(rf"({pscread.IDENT})\s*=(?!=)", a)
+        if m:
+            named[m.group(1).lower()] = m.group(1)
+    given = len(args) - len(named)
+    wrong = [v for k, v in named.items() if k not in names]
+    if wrong:
+        return f"names a parameter the library's version doesn't have ({', '.join(wrong)})"
+    short = any(d is False and i >= given and names[i] not in named for i, (_, d) in enumerate(params))
+    if len(args) > total or short:
+        return f"is called with {len(args)} argument(s); the library's version takes {takes}"
+    return ""
+
+
 class Checker:
-    def __init__(self, ref, local, allow=(), creations=False, strict=False):
+    def __init__(self, ref, local, allow=(), creations=False, strict=False, library=None):
+        self.library = library  # {lowercase script name: declarations} from --library, or None
+        self.library_calls, self.untyped, self.library_findings = 0, [], []
+        if library is not None:
+            merged = Local(None, use=False)  # the library's version of a script replaces the cache's copy
+            merged.scripts, merged.doc = {**local.scripts, **library}, local.doc
+            local = merged
+            # indexed once: a run holds thousands of calls against them
+            self.holders, self.declared = {}, set(ref.by_name)
+            for s in library.values():
+                for m in s["members"]:
+                    if m["kind"] != "struct":
+                        self.holders.setdefault(m["name"].lower(), set()).add(s["name"])
+            self.declared.update(m["name"].lower() for s in merged.scripts.values() for m in s["members"])
         self.ref, self.local = ref, local
         self.allow = {x.strip().lower() for x in allow if x.strip()}
         self.creations, self.strict = creations, strict
@@ -909,6 +1006,53 @@ class Checker:
                         "confidence": conf, "message": f"{call} {text}"})
         return out
 
+    def library_call(self, where, line, chain, name, args, own, imports=()):
+        """Hold one call against the library. chain is the object's type chain (empty when not known); imports are
+        the Import lines a call without an object may also reach; own is the checked script's name, whose declarations
+        are known."""
+        if self.library is None:
+            return
+        low = name.lower()
+        holders = sorted(self.holders.get(low, ()))
+        scripts = list(chain) + list(imports)
+        ours = [s for s in scripts if s.lower() in self.library]
+        if not chain:
+            if holders or low not in self.declared:
+                self.not_typed(where, line, name, holders, "the object's type is not known")
+            return
+        if not ours:
+            return
+        for s in scripts:
+            if s.lower() in self.library:
+                m = self.local.member(s, name)
+                if m:
+                    self.library_calls += 1
+                    why = params_problem(params_of(m), args)
+                    if why:
+                        self.library_finding(where, line, "library-params", f"{self.spelled(s)}.{m['name']}",
+                                             f"{why}: {m['sig']}")
+                    return
+            if s.lower() not in self.library and self.flags_on(s, name)[1]:
+                return  # declared by a script that is not the library's
+        if self.flags_on("ScriptObject", name)[1]:
+            return
+        # "Missing" needs every parent and every import to be readable; ScriptObject, the root, was just looked at.
+        read = {"scriptobject", own.lower(), *self.local.scripts}
+        if any(s.lower() not in read for s in (chain[-1], *imports)):
+            self.not_typed(where, line, name, holders, "a parent script or an import could not be read")
+            return
+        self.library_calls += 1
+        label = f"{self.spelled(ours[0])}.{name}"
+        self.library_finding(where, line, "library-missing", label, "is not in this version of the library")
+
+    def library_finding(self, where, line, rule, call, why):
+        if call.lower() not in self.allow:
+            self.library_findings.append({"file": where, "line": line, "call": call, "rule": rule,
+                                          "severity": "error", "confidence": "exact", "message": f"{call} {why}"})
+
+    def not_typed(self, where, line, name, holders, why):
+        self.untyped.append({"file": where, "line": line, "call": name, "library_scripts": holders, "reason": why})
+
     def target_chain(self, own, call, where):
         """Type chain of the object a call from read_calls is made on; empty when its type is not known."""
         kind, val = call["target"]
@@ -936,13 +1080,17 @@ class Checker:
             kind, val = c["target"]
             if kind == "self" and c["target"] == ("self", "") and c["name"].lower() not in info["own"]:
                 # A bare Name(...) is this script's or a parent's function, or a global from an Import line.
-                cands = self.resolve_bare(self.chain_of(own[0], own), info["imports"], c["name"])
+                chain = self.chain_of(own[0], own)
+                cands = self.resolve_bare(chain, info["imports"], c["name"])
                 findings += self.judge(path, c["line"], c["name"], cands, c["loop"])
+                self.library_call(path, c["line"], chain, c["name"], c["args"], own[0], info["imports"])
                 continue
             if (kind == "self" or kind == "var" and val.lower() == own[0].lower()) and c["name"].lower() in info["own"]:
                 continue  # Name(), Self.Name() or OwnScript.Name(): the script's own function, not an official one
             chain = self.target_chain(own, c, path)
             findings += self.judge(path, c["line"], c["name"], self.resolve(chain, c["name"]), c["loop"])
+            if not (kind == "var" and c["types"].get(val.lower(), "").endswith("[]")):  # Find, Add ...: the array's own
+                self.library_call(path, c["line"], chain, c["name"], c["args"], own[0])
         return findings
 
     def check_pex(self, path, data):
@@ -984,6 +1132,8 @@ class Checker:
                     where_line = line or f"{fn['name']}#{i}"
                     in_loop = any(a <= i <= b for a, b in loops)
                     findings += self.judge(path, where_line, name, self.resolve(chain, name), in_loop)
+                    passed = len(args) - (2 if op == "callparent" else 3)  # after the name, object and result
+                    self.library_call(path, where_line, chain, name, passed, own[0])
         return findings
 
     def check_path(self, path):
@@ -1014,8 +1164,22 @@ class Checker:
 
 def cmd_check(ref, a):
     allow = [x for item in (a.allow or []) for x in item.split(",")]
-    ch = Checker(ref, a.local, allow, a.creations, a.strict)
-    findings, errors, n = [], [], 0
+    library, errors = None, []
+    folder = getattr(a, "library", None)
+    if folder is not None:
+        if not os.path.isdir(folder):
+            print(one_line(f"Error: --library {folder} is not a folder. Pass the folder that holds the library's "
+                           ".psc or .pex files."), file=sys.stderr)
+            return 2
+        library, errors = read_library(folder)
+        if not library:
+            for e in errors:
+                print(one_line(f"Error: {e}"), file=sys.stderr)
+            print(one_line(f"Error: no readable .psc or .pex script in {folder}. Pass the folder that holds the "
+                           "library's scripts."), file=sys.stderr)
+            return 2
+    ch = Checker(ref, a.local, allow, a.creations, a.strict, library)
+    findings, n = [], 0
     for p in a.paths:
         if not os.path.exists(p):
             errors.append(f"{p}: not found")
@@ -1024,13 +1188,20 @@ def cmd_check(ref, a):
         findings += f
         errors += e
         n += k
+    findings += ch.library_findings
     if a.json:
+        extra = {} if library is None else {"library": os.path.abspath(folder), "library_scripts": len(library),
+                                            "library_calls": ch.library_calls, "not_typed": ch.untyped}
         out_json({**meta(ref), "files": n, "local_cache": a.local.path if a.local.doc else None,
-                  "findings": findings, "errors": errors})
+                  "findings": findings, "errors": errors, **extra})
     else:
         for x in findings:
             low = "" if x["confidence"] == "exact" else f" [{x['confidence']}]"
             print(one_line(f"{x['file']}:{x['line']}: {x['severity']}: {x['message']}{low}"))
+        for x in ch.untyped:
+            has = f" (the library's {', '.join(x['library_scripts'])} has one)" if x["library_scripts"] else ""
+            print(one_line(f"{x['file']}:{x['line']}: note: {x['call']}() was not checked against the library: "
+                           f"{x['reason']}{has}"))
         for e in errors:
             print(one_line(f"Error: {e}"), file=sys.stderr)
         errs = sum(x["severity"] == "error" for x in findings)
@@ -1039,6 +1210,9 @@ def cmd_check(ref, a):
         print(f"It checked {many(n, 'file')} and found {many(errs, 'error')} and "
               f"{many(len(findings) - errs, 'warning')}."
               + (f" {many(len(errors), 'file')} could not be read." if errors else ""))
+        if library is not None:
+            print(one_line(f"It held {many(ch.library_calls, 'call')} against {many(len(library), 'script')} in "
+                           f"{folder}; {many(len(ch.untyped), 'call')} could not be typed."))
         if not a.local.doc:
             print("Tip: run 'sf-papyrus-ref build-local' once so calls on inherited functions are matched exactly.")
     if errors:
@@ -1454,6 +1628,9 @@ def parser():
     p.add_argument("--creations", action="store_true", help="report DebugOnly calls as errors (console players), except the Debug logging and on-screen calls (Debug.Trace, Debug.TraceUser, Debug.Notification, Debug.MessageBox ...), which stay warnings")
     p.add_argument("--strict", action="store_true",
                    help="also report a name-only match when only some scripts with that name carry the flag")
+    p.add_argument("--library", metavar="FOLDER",
+                   help="also report calls that are missing from this version of another author's script library "
+                        "(a folder of its .psc or .pex files), or pass other parameters than it takes")
     p = sub.add_parser("callers", parents=[common],
                        help="find what calls a function, or uses a quest, in your own Creation Kit script sources")
     p.add_argument("name", nargs="?", help="Name or Script.Name, for example SetStage or Quest.SetStage")

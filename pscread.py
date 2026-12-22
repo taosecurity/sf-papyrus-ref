@@ -91,6 +91,34 @@ def split_params(s):
     return s[s.index("(") + 1:], ""
 
 
+def split_args(s):
+    """The comma-separated parts of s, up to the parenthesis that closes a list whose "(" came just before s.
+    Commas inside brackets or strings don't split. A list with nothing in it gives []."""
+    parts, start, depth, quoted = [], 0, 0, False
+    j = 0
+    while j < len(s):
+        c = s[j]
+        if quoted:
+            if c == "\\":
+                j += 1
+            elif c == '"':
+                quoted = False
+        elif c == '"':
+            quoted = True
+        elif c in "([":
+            depth += 1
+        elif c in ")]":
+            if depth == 0:
+                break
+            depth -= 1
+        elif c == "," and depth == 0:
+            parts.append(s[start:j].strip())
+            start = j + 1
+        j += 1
+    parts.append(s[start:j].strip())
+    return [] if parts == [""] else parts
+
+
 def read_declarations(text):
     """{'name', 'extends', 'flags', 'members': [{'name', 'kind', 'sig', 'flags'}]} for one script's source.
     Members inside a State block are kept only when the empty state lacks them (Papyrus states override)."""
@@ -147,7 +175,7 @@ CALL_RE = re.compile(rf"(?:(?P<pre>(?:\bas\s+(?P<cast>{TYPE})\s*\)|(?<!\w)(?P<ob
 def read_calls(text):
     """The script's name, parent and every call it makes:
     {'name', 'extends', 'own': {lowercase names declared here}, 'imports': [Import lines], 'calls': [call]}.
-    Each call: {'line', 'function': the function or event it is in, 'name', 'target':
+    Each call: {'line', 'function': the function or event it is in, 'name', 'args': [argument texts], 'target':
     ('static'|'var'|'cast'|'self'|'parent'|'unknown', text), 'loop': bool, 'types': {variable -> type} in scope}."""
     info = {"name": "", "extends": "", "own": set(), "imports": [], "calls": []}
     script_vars, fn_vars = {}, {}
@@ -231,7 +259,7 @@ def read_calls(text):
             else:
                 target = ("self", "")
             info["calls"].append({"line": num, "function": fn_name, "name": name, "target": target, "loop": depth > 0,
-                                  "types": {**script_vars, **fn_vars}})
+                                  "types": {**script_vars, **fn_vars}, "args": split_args(line[cm.end():])})
         if re.match(r"(?i)^endwhile\b", low):
             depth = max(0, depth - 1)
     return info

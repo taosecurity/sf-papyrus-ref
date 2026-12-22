@@ -1,0 +1,140 @@
+# SPDX-License-Identifier: MIT
+# SPDX-FileCopyrightText: 2026 Richard Bejtlich
+"""Tests for check --library, on made-up scripts. Run: python -I -m unittest discover -s tests"""
+import contextlib
+import importlib.util
+import io
+import json
+import os
+import shutil
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+spec = importlib.util.spec_from_file_location("sf_papyrus_ref", os.path.join(ROOT, "sf_papyrus_ref.py"))
+ref_mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(ref_mod)
+
+LIBRARY = {
+    "SfprLib.psc": "Scriptname SfprLib Native Hidden\n"
+                   "Function Plain(int a) native global\n"
+                   "Function Extra(int a, string b = \"x,)\") native global\n",
+    "SfprThing.psc": "Scriptname SfprThing extends ObjectReference\nFunction Spin(float speed)\nEndFunction\n",
+}
+USER = ("Scriptname SfprUser extends Quest\n"                 # 1
+        "Import SfprLib\n"                                    # 2
+        "SfprThing Property Thing Auto\n"                     # 3
+        "SfprHolder Property Holder Auto\n"                   # 4
+        "Function Go()\n"                                     # 5
+        "  SfprLib.Plain(1)\n"                                # 6: fine
+        "  SfprLib.Plain(1, 2)\n"                             # 7: too many
+        "  SfprLib.Extra((1 + 2))\n"                        # 8: fine, one has a default
+        "  SfprLib.Extra(a = 1, b = \",\")\n"                 # 9: fine
+        "  SfprLib.Extra(1, c = 2)\n"                         # 10: no parameter c
+        "  SfprLib.Extra(b = \"y\")\n"                        # 11: a is required
+        "  SfprLib.Gone()\n"                                  # 12: missing
+        "  Plain()\n"                                         # 13: imported, too few
+        "  Thing.Spin(1.0)\n"                                 # 14: fine
+        "  Thing.Halt()\n"                                    # 15: cannot say without ObjectReference's script
+        "  Thing.GetPositionX()\n"                            # 16: an official function, not the library's
+        "  Holder.Thing.Spin()\n"                             # 17: type not known
+        "  Holder.Thing.Unheard()\n"                          # 18: type not known, declared nowhere
+        "EndFunction\n")
+
+
+def write(folder, files):
+    os.makedirs(folder, exist_ok=True)
+    for name, text in files.items():
+        with open(os.path.join(folder, name), "w", encoding="utf-8") as f:
+            f.write(text)
+
+
+def run(*argv):
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = ref_mod.main(["check", *argv, "--quiet", "--no-local"])
+    return code, out.getvalue(), err.getvalue()
+
+
+class Library(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.lib = os.path.join(self.tmp.name, "my library")
+        self.user = os.path.join(self.tmp.name, "user")
+        write(self.lib, LIBRARY)
+        write(self.user, {"SfprUser.psc": USER})
+
+    def found(self, *argv):
+        code, out, _ = run(self.user, "--library", self.lib, "--json", *argv)
+        doc = json.loads(out)
+        return code, doc, sorted((x["line"], x["rule"], x["call"]) for x in doc["findings"])
+
+    def test_missing_and_changed_calls(self):
+        code, doc, rows = self.found()
+        self.assertEqual(code, 1)
+        self.assertEqual(rows, [(7, "library-params", "SfprLib.Plain"), (10, "library-params", "SfprLib.Extra"),
+                                (11, "library-params", "SfprLib.Extra"), (12, "library-missing", "SfprLib.Gone"),
+                                (13, "library-params", "SfprLib.Plain")])
+        self.assertEqual([(x["line"], x["call"]) for x in doc["not_typed"]],
+                         [(15, "Halt"), (17, "Spin"), (18, "Unheard")])
+        self.assertEqual(doc["not_typed"][1]["library_scripts"], ["SfprThing"])
+        self.assertEqual(doc["library_scripts"], 2)
+
+    def test_script_without_a_parent(self):
+        write(self.user, {"SfprUser.psc": "Scriptname SfprAlone\nImport SfprLib\nFunction Go()\n  Gone()\nEndFunction\n"})
+        code, doc, rows = self.found()
+        self.assertEqual((code, rows, doc["not_typed"]), (1, [(4, "library-missing", "SfprLib.Gone")], []))
+
+    def test_text_output_and_allow(self):
+        code, out, _ = run(self.user, "--library", self.lib, "--allow", "SfprLib.Gone")
+        self.assertEqual(code, 1)
+        self.assertNotIn("SfprLib.Gone", out)
+        self.assertIn("note: Halt() was not checked against the library", out)
+        self.assertIn("found 4 errors and 0 warnings", out)
+        self.assertIn("against 2 scripts", out)
+
+    def test_without_library_nothing_changes(self):
+        code, out, _ = run(self.user, "--json")
+        doc = json.loads(out)
+        self.assertEqual((code, doc["findings"]), (0, []))
+        self.assertNotIn("not_typed", doc)
+
+    def test_no_scripts_in_library(self):
+        empty = os.path.join(self.tmp.name, "empty")
+        os.makedirs(empty)
+        for folder in (empty, os.path.join(self.tmp.name, "absent")):
+            code, _, err = run(self.user, "--library", folder)
+            self.assertEqual(code, 2)
+            self.assertIn("Error:", err)
+
+    def test_compiled_library(self):
+        lib, user = os.path.join(self.tmp.name, "pexlib"), os.path.join(self.tmp.name, "pexuser")
+        os.makedirs(lib)
+        shutil.copy(os.path.join(ROOT, "tests", "fixtures", "SfprOwnUtil.pex"), lib)
+        write(user, {"SfprPex.psc": "Scriptname SfprPex\nFunction Go() Global\n  SfprOwnUtil.Error(\"a\")\n"
+                                    "  SfprOwnUtil.Error(\"a\", 2)\n  SfprOwnUtil.Error()\n  SfprOwnUtil.Gone()\n"
+                                    "EndFunction\n"})
+        code, out, _ = run(user, "--library", lib, "--json")
+        rows = [(x["line"], x["rule"]) for x in json.loads(out)["findings"]]
+        # a .pex file keeps no default values, so too few arguments (line 5) can't be told from a .psc call
+        self.assertEqual((code, rows), (1, [(4, "library-params"), (6, "library-missing")]))
+
+    def test_compiled_script(self):
+        lib = os.path.join(self.tmp.name, "newer")
+        write(lib, {"Debug.psc": "Scriptname Debug Native Hidden\n"
+                                 "Function Trace(string a, int b = 0) native global\n"})
+        path = os.path.join(ROOT, "tests", "fixtures", "SfprFixture.pex")
+        code, out, _ = run(path, "--library", lib, "--json")
+        doc = json.loads(out)
+        rows = {(x["rule"], x["call"]) for x in doc["findings"] if x["rule"].startswith("library")}
+        # Notification and MessageBox are gone; Trace was compiled with as many arguments as this version takes
+        self.assertEqual(rows, {("library-missing", "Debug.Notification"), ("library-missing", "Debug.MessageBox")})
+        write(lib, {"Debug.psc": "Scriptname Debug Native Hidden\nFunction Trace(string a) native global\n"})
+        code, out, _ = run(path, "--library", lib, "--json")
+        self.assertIn(("library-params", "Debug.Trace"),
+                      {(x["rule"], x["call"]) for x in json.loads(out)["findings"]})
+
+
+if __name__ == "__main__":
+    unittest.main()
