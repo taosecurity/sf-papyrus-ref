@@ -201,6 +201,15 @@ class Library(unittest.TestCase):
         self.assertEqual((code, len(doc["errors"])), (2, 1))
         self.assertIn(f"SfprThing.psc:2: {comment}", doc["errors"][0])
 
+    def test_a_doc_comment_never_closed_hides_what_follows(self):
+        """A limit the README names: nothing is said about it. The compiler refuses such a script."""
+        go = "Function Go()\n  SfprLib.Gone()\nEndFunction\n"
+        for doc, want in (("{ notes }\n", 1), ("{ notes\n", 0)):
+            with self.subTest(doc):
+                write(self.user, {"SfprUser.psc": "Scriptname SfprUser extends Quest\n" + doc + go})
+                code, found, rows = self.found()
+                self.assertEqual((code, len(rows), found["errors"]), (want, want, []))
+
     def test_text_that_only_looks_like_a_bad_struct_or_comment_is_read(self):
         write(self.user, {"SfprUser.psc": "Scriptname SfprUser extends Quest\n"
                                           "Struct Pair {about}\n  Int Size\nEndStruct\n"

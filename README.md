@@ -275,7 +275,7 @@ The Example above shows its output on the bundled test script.
 - `--json` writes the findings for a script or a build step.
 - A finding marked `[name only]` was matched by its name alone, because the tool could not tell the object's type. Run `build-local` for exact matches. `--strict` also reports names that only some scripts flag.
 - It is a light reader, not a compiler. The Papyrus compiler stays the final judge of whether a script is correct.
-- A `.psc` script with a `Struct` line without a readable name, a `Struct` with no `EndStruct`, or a `;/` comment that is never closed can't be read. `check` says so with the file and the line, gives no findings for that script and ends with exit code 2.
+- A `.psc` script with a `Struct` line without a readable name, a `Struct` with no `EndStruct`, or a `;/` comment that is never closed can't be read. `check` says so with the file and the line, gives no findings for that script and ends with exit code 2. A `{` doc comment that is never closed isn't noticed, and what comes after it is skipped without a word. The compiler refuses such a script.
 
 ## check --library: will my script work with that version of a library?
 
