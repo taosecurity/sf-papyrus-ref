@@ -270,6 +270,38 @@ class Callers(unittest.TestCase):
             self.assertEqual(code, 2, argv)
             self.assertIn(want, err)
 
+    def test_a_zip_that_cannot_be_read_is_an_error_for_every_command(self):
+        """A password, damaged data and an unknown way of packing each give another kind of Python error."""
+        good, z = io.BytesIO(), os.path.join(self.tmp.name, "locked.zip")
+        with zipfile.ZipFile(good, "w", zipfile.ZIP_DEFLATED) as f:
+            f.writestr("SfprRoles.psc", SOURCES["SfprRoles.psc"] * 20)
+        good = good.getvalue()
+        entry = good.index(b"PK\x01\x02")  # the entry in the list at the end; the file's own header is at 0
+        data = 30 + len("SfprRoles.psc")
+        def changed(*edits):
+            raw = bytearray(good)
+            for at, value in edits:
+                raw[at] = value
+            return bytes(raw)
+        whole = os.path.join(self.src, "SfprRoles.psc")
+        for why, raw in (("encrypted", changed((6, 1), (entry + 8, 1))),
+                         ("decompressing", changed(*((data + i, 0xFF) for i in range(9)))),
+                         ("compression method", changed((8, 99), (entry + 10, 99)))):
+            with open(z, "wb") as f:
+                f.write(raw)
+            for argv in (("callers", "SetReady", "--sources", z), ("callers", "--quest", "SfprQuest01", "--sources", z),
+                         ("build-local", "--sources", z, "--cache", os.path.join(self.tmp.name, "locked.json")),
+                         ("html", "--sources", z, "--out", os.path.join(self.tmp.name, "site")),
+                         ("compare", whole, "--sources", z), ("compare", z, "--sources", self.src)):
+                with self.subTest(why=why, command=argv[0], sources=argv[-1] == z):
+                    out, err = io.StringIO(), io.StringIO()
+                    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                        code = ref_mod.main([*argv, "--quiet"])
+                    self.assertEqual(code, 2)
+                    self.assertIn("Error: ", err.getvalue())
+                    self.assertIn("locked.zip", err.getvalue())
+                    self.assertIn(why, err.getvalue())
+
     def test_names_from_a_file_cannot_fake_a_line(self):
         z = os.path.join(self.tmp.name, "odd.zip")
         with zipfile.ZipFile(z, "w") as f:

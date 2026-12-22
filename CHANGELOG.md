@@ -8,6 +8,7 @@
 - **`check` and `callers`: a cast written with a capital, `(x As Type).Name()`, is read like `(x as Type).Name()`.** 0.3.0 doesn't know the type of such a call: `check --library` lists it as not checked, and `callers` lists it by name only.
 - **`check --forms`: an ID whose record the plugin marks as deleted is an error** (rule `form-deleted` in `--json`). 0.3.0 counts such a record as there.
 - **`check --forms`: a cast after brackets around the whole call, `(Game.GetFormFromFile(...)) as ObjectReference`, is checked too.** 0.3.0 passes the call without looking at the cast.
+- **A zip that can't be read, because it has a password or its data is damaged, ends `callers`, `build-local`, `html` and `compare` with an error and exit code 2.** 0.3.0 ends with a Python traceback.
 
 ## 0.3.0 (2026-12-22)
 

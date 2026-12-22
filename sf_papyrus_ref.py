@@ -174,15 +174,21 @@ def find_sources():
 
 
 def iter_sources(path, include_fragments=False):
-    """(relative name, text) for every .psc in a folder or a zip. Fragments are left out unless asked for."""
+    """(relative name, text) for every .psc in a folder or a zip. Fragments are left out unless asked for. A zip that
+    can't be read, whatever the reason, raises BadZipFile or OSError."""
     def keep(rel):
         parts = [p.lower() for p in rel.replace("\\", "/").split("/")]
         return rel.lower().endswith(".psc") and (include_fragments or "fragments" not in parts)
     if os.path.isfile(path) and path.lower().endswith(".zip"):
-        with zipfile.ZipFile(path) as z:
-            for n in sorted(z.namelist()):
-                if keep(n):
-                    yield n, z.read(n).decode("utf-8-sig", "replace")
+        try:
+            with zipfile.ZipFile(path) as z:
+                for n in sorted(z.namelist()):
+                    if keep(n):
+                        yield n, z.read(n).decode("utf-8-sig", "replace")
+        except (OSError, zipfile.BadZipFile):
+            raise
+        except Exception as e:  # a password, damaged data and an unknown way of packing each raise another type
+            raise zipfile.BadZipFile(str(e)) from e
         return
     for dirpath, dirs, files in os.walk(path):
         dirs.sort()
