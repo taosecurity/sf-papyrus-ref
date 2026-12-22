@@ -42,4 +42,18 @@ Function Go()
   Flagged(0)
   Guarded(0x000803)
   Guarded(0x0008FD)
+  Inline(0)
+  After(0x0008FC)
+EndFunction
+Form Function Inline(Int aiID)
+  If aiID != 0 && Game.GetFormFromFile(aiID, "SfprFull.esm")
+    Return Self
+  EndIf
+  Return None
+EndFunction
+Form Function After(Int aiID)
+  If Game.GetFormFromFile(aiID, "SfprFull.esm") == None && aiID != 0
+    Return Self
+  EndIf
+  Return None
 EndFunction

@@ -251,7 +251,7 @@ def read_calls(text):
     ('static'|'var'|'cast'|'self'|'parent'|'unknown', text), 'loop': bool, 'types': {variable -> type} in scope,
     'as': the type its result is cast to on the spot, or "", 'params': {lowercase name: position} of the parameters that
     the function it is in never changes (none for a function that the script has twice, as in a state), 'asked': whether
-    an If or While above it in the function tests a parameter, or a variable set from one}."""
+    the function tests anything before it, with If, While, && or ||}."""
     info = {"name": "", "extends": "", "own": set(), "imports": [], "calls": []}
     script_vars, fn_vars = {}, {}
     depth = 0
@@ -292,7 +292,7 @@ def read_calls(text):
             script_vars[m.group("name").lower()] = m.group("type")
     in_fn, fn_name = False, ""
     fn_params, params_of = {}, {}
-    from_params, asked = set(), False
+    asked = False
     here = after = 0  # the strings on this line are strings[here:after]
     for num, line in lines:
         here, after = after, after + line.count('""')
@@ -312,7 +312,7 @@ def read_calls(text):
                 if pm:
                     fn_vars[pm.group("name").lower()] = pm.group("type")
                     fn_params[pm.group("name").lower()] = at
-            from_params, asked = set(fn_params), False
+            asked = False
             if twice is not None:
                 fn_params.clear()
             continue
@@ -367,12 +367,9 @@ def read_calls(text):
             cast = re.match(rf"(?i)\s*as\s+({TYPE})", after_call)
             info["calls"].append({"line": num, "function": fn_name, "name": name, "target": target, "loop": depth > 0,
                                   "types": {**script_vars, **fn_vars}, "args": args,
-                                  "as": cast.group(1) if cast else "", "params": fn_params, "asked": asked})
-        if from_params.intersection(re.findall(IDENT, low)):
-            m = re.match(rf"\s*(?:{TYPE}\s+)?({IDENT})\s*[-+*/%]?=(?!=)", low)
-            if m:
-                from_params.add(m.group(1))
-            asked = asked or bool(re.match(r"(?:if|elseif|while)\b", low))
+                                  "as": cast.group(1) if cast else "", "params": fn_params,
+                                  "asked": asked or bool(re.search(r"&&|\|\|", line[:cm.start()]))})
+        asked = asked or bool(re.match(r"(?:if|while)\b", low) or re.search(r"&&|\|\|", line))
         if re.match(r"(?i)^endwhile\b", low):
             depth = max(0, depth - 1)
     return info

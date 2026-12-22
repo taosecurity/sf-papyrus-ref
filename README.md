@@ -320,7 +320,7 @@ It looked up 3 GetFormFromFile calls in 1 plugin; 0 calls could not be checked.
 
 An ID or plugin name that a function of your script takes as a parameter is looked up at each call of that function in the same script, when the function doesn't change the parameter and the script has only one function of that name. This follows one level only. The function's own line is still listed as not checked, because another script can call it too.
 
-When such a function tests one of its parameters before the lookup, or has more than one lookup, a wrong ID is a `note:`, not an error: the function may not make that lookup at that call. The note says what would be wrong. A cast of what the function returns, such as `Fetch(0x800) as Quest`, isn't checked and gets no note. A cast inside the function is.
+When such a function tests anything before the lookup (with `If`, `While`, `&&` or `||`), or has more than one lookup, a wrong ID is a `note:`, not an error: the function may not make that lookup at that call. The note says what would be wrong. A cast of what the function returns, such as `Fetch(0x800) as Quest`, isn't checked and gets no note. A cast inside the function is.
 
 `--forms` also looks at the script name given to `CastAs`, which is how a script reaches another mod's script without building against it. A name that isn't among the scripts you check, the official list, your `build-local` cache and a `--library` folder is listed at the end. That is never an error.
 
@@ -332,6 +332,7 @@ The limits:
 - A property value set in the plugin, over the script's default, isn't seen.
 - A plugin that isn't in the folder, or a plugin it needs that isn't, is listed as not checked, not as an error.
 - An ID below 0x800 that `Starfield.esm` doesn't hold, such as the player's (0x14), is listed as not checked: the game itself holds those.
+- Of two casts in a row, `(Game.GetFormFromFile(...) as Form) as Quest`, only the first is checked, and the second gets no note.
 - A cast is checked only for the game types whose record types the tool knows. Some, such as `Ammo`, `Door`, `Light` and `Terminal`, are not among them. A cast to one of those, or to a script whose parents it can't find, is listed as not checked. Give it your mod's whole folder, and run `build-local` once.
 - For `CastAs`, without a `build-local` cache most names are listed as not found. So are a DLC's scripts that your Creation Kit's sources lack, and Fragments scripts unless `build-local` ran with `--include-fragments`. A name passed through a function's parameter is listed as not checked and isn't followed.
 

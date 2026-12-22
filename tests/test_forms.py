@@ -130,18 +130,18 @@ class Forms(unittest.TestCase):
                                   (30, "its ID is not a constant in this script (called through Fetch)")])
 
     def test_a_function_that_may_not_look_its_id_up(self):
-        """No error through a function whose parameters decide whether it makes a lookup, or that makes several."""
+        """No error through a function that tests anything before its lookup, or that makes several."""
         for ext in (".psc", ".pex"):
             with self.subTest(ext):
                 _, doc, _, _ = self.look(os.path.join(FIXTURES, "SfprBranch" + ext))
                 self.assertEqual([(x["line"], x["rule"]) for x in doc["findings"] if x["rule"] != "debugonly"],
-                                 [(44, "form-missing")])
+                                 [(46, "form-missing")])
                 self.assertEqual(sorted((x["line"], x["plugin"]) for x in doc["forms_looked_up"]),
                                  [(39, "SfprFull.esm"), (40, "SfprFull.esm"), (41, "SfprFull.esm"), (43, "SfprFull.esm"),
-                                  (44, "SfprFull.esm")])
+                                  (46, "SfprFull.esm")])
                 notes = {(x["line"], x["plugin"]): x["reason"] for x in doc["forms_not_checked"] if "through" in x}
                 self.assertEqual(sorted(notes), [(38, "SfprFull.esm"), (40, "SfprBase.esm"), (41, "SfprBase.esm"),
-                                                 (42, "SfprFull.esm")])
+                                                 (42, "SfprFull.esm"), (44, "SfprFull.esm"), (45, "SfprFull.esm")])
                 self.assertEqual(notes[40, "SfprBase.esm"],
                                  "Which may not make or need this lookup for these arguments; if it does, "
                                  'Game.GetFormFromFile(0x000803, "SfprBase.esm") returns None: SfprBase.esm has no record '

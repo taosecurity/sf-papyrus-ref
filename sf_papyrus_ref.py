@@ -958,23 +958,6 @@ Passed = collections.namedtuple("Passed", "at")
 BUILT_IN_TYPES = {"bool", "int", "float", "string", "var"}
 
 
-def first_test(fn):
-    """Where a function of a .pex first tests a parameter, or a variable set from one: an index in its code."""
-    from_params = {n.lower() for n, _ in fn["params"]}
-    for i, (op, args) in enumerate(fn["code"]):
-        to = WRITES_TO.get(op, 0)
-        used = any(k == "ident" and v.lower() in from_params for at, (k, v) in enumerate(args) if at != to)
-        if used and op in ("jmpt", "jmpf"):
-            return i
-        if to is not None and to < len(args) and args[to][0] == "ident":
-            name = args[to][1].lower()
-            if used:
-                from_params.add(name)
-            elif name.startswith("::temp"):  # the compiler uses these again for something else
-                from_params.discard(name)
-    return len(fn["code"])
-
-
 class Checker:
     def __init__(self, ref, local, allow=(), creations=False, strict=False, library=None, forms=False, checked=None):
         # GetFormFromFile calls for --forms: the ones to look up, and the ones with a value only the game knows
@@ -1171,7 +1154,7 @@ class Checker:
         """Note the Game.GetFormFromFile calls of one script. gets: [(line, function, [ID, plugin name], cast, asked)], and
         calls: {lowercase name of an own function: [(line, [arguments])]}. An argument is its constant, None or Passed.
         When a function passes its parameter on, the calls of that function are looked up instead, one level deep. asked
-        says that the function tests a parameter first. Then, or when it makes several lookups, a wrong ID is a note."""
+        says that the function tests something first. Then, or when it makes several lookups, a wrong ID is a note."""
         for line, fn, values, cast, asked in gets:
             passed = [w for w, v in zip(("ID", "plugin name"), values) if isinstance(v, Passed)]
             given = [(at, [args[v.at] if isinstance(v, Passed) and v.at < len(args) else v for v in values])
@@ -1346,7 +1329,7 @@ class Checker:
                            if args and WRITES_TO.get(op, 0) is not None}
                 twice = sum(f["name"].lower() == fn["name"].lower() for f in obj["functions"]) > 1
                 kept = {} if twice else {n.lower(): at for at, (n, _) in enumerate(fn["params"]) if n.lower() not in written}
-                asked = first_test(fn)
+                asked = next((i for i, (op, _) in enumerate(fn["code"]) if op in ("jmpt", "jmpf")), len(fn["code"]))
                 loops = []
                 for i, (op, args) in enumerate(fn["code"]):
                     off = args[0][1] if op == "jmp" else args[1][1] if op in ("jmpt", "jmpf") else None
