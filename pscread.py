@@ -37,7 +37,8 @@ def code_lines(text, keep_strings=False, strings=None):
         if c == ";" and text.startswith(";/", i):
             j = text.find("/;", i + 2)
             j = n if j < 0 else j + 2
-            buf.append("\n" * text.count("\n", i, j))
+            # The compiler reads such a comment as a space, so a line break in it doesn't end the statement.
+            buf.append(" " + "\\\n" * text.count("\n", i, j))
             i = j
         elif c == ";":
             j = text.find("\n", i)
@@ -63,10 +64,10 @@ def code_lines(text, keep_strings=False, strings=None):
 
 def clean(text, keep_strings=False, strings=None):
     """The code_lines of a source with continued lines joined: [(line_number, text)], with the line number of each
-    logical line's first physical line."""
-    out, line, start = [], "", None
+    logical line's first physical line that holds code."""
+    out, line, start = [], "", 0
     for num, raw in enumerate(code_lines(text, keep_strings, strings), 1):
-        if start is None:
+        if not line.strip():
             start = num
         s = raw.rstrip()
         if s.endswith("\\"):
@@ -75,7 +76,7 @@ def clean(text, keep_strings=False, strings=None):
         line += s
         if line.strip():
             out.append((start, line))
-        line, start = "", None
+        line = ""
     if line.strip():
         out.append((start, line))
     return out

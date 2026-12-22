@@ -5,6 +5,7 @@
 ### Fixes
 
 - **`check --library` and `callers`: a struct member no longer changes a property's type.** When a script had a struct with a member of the same name as one of its properties, the calls on that property were read as calls on the member's type. `check --library` could then pass a call that the library lacks, with exit code 0 and no note, and `callers` could name the wrong script. 0.3.0 has this bug. If you checked a script that has a struct with 0.3.0, check it again with 0.4.0.
+- **A comment inside a line, `Struct;/ note /;MyPair`, is read as a space, as the compiler reads it**, also when the comment runs over two lines. 0.3.0 joins the words around it, so it misses that struct, function or call, or it ends the statement at the comment's line break.
 - **`check` and `callers`: a cast written with a capital, `(x As Type).Name()`, is read like `(x as Type).Name()`.** 0.3.0 doesn't know the type of such a call: `check --library` lists it as not checked, and `callers` lists it by name only.
 - **`check --forms`: an ID whose record the plugin marks as deleted is an error** (rule `form-deleted` in `--json`). 0.3.0 counts such a record as there.
 - **`check --forms`: a cast after brackets around the whole call, `(Game.GetFormFromFile(...)) as ObjectReference`, is checked too.** 0.3.0 passes the call without looking at the cast.

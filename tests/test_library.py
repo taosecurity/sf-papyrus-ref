@@ -145,6 +145,26 @@ class Library(unittest.TestCase):
                 self.assertEqual((code, rows), (1, [(line, "library-params", "SfprThing.Spin"),
                                                     (line + 1, "library-missing", "SfprThing.Gone")]))
 
+    def test_a_comment_inside_a_line_stands_for_a_space(self):
+        """As the compiler reads it: Struct;/x/;SfprPair is Struct SfprPair, also when the comment holds a line break."""
+        write(self.lib, {"SfprThing.psc": "Scriptname SfprThing\nFunction Spin(float speed)\nEndFunction\n"})
+        write(self.user, {"SfprUser.psc": "Scriptname;/x/;SfprUser;/x/;extends;/x/;Quest\n"         # 1
+                                          "Import;/x/;SfprLib\n"                                    # 2
+                                          "SfprThing;/x/;Property;/x/;Helper;/x/;Auto\n"            # 3
+                                          "Struct;/x/;SfprPair\n  Quest;/x/;Helper\n"               # 4, 5
+                                          "EndStruct;/x/;\n"                                        # 6
+                                          "Struct;/ x\n/;SfprPairTwo\n  Quest Helper\nEndStruct\n"  # 7 to 10
+                                          "Function;/x/;Go(Form;/x/;akWhat)\n"                      # 11
+                                          "  Helper.Spin()\n"                                       # 12
+                                          "  (akWhat as;/x/;SfprThing);/x/;.;/x/;Gone;/x/;()\n"     # 13
+                                          "  Plain(1 ;/ a\n  b /; , 2)\n"                           # 14, 15
+                                          "  ;/ a\n  b /; Helper.Gone()\n"                          # 16, 17
+                                          "EndFunction;/x/;\n"})
+        self.assertEqual(self.found()[2], [(12, "library-params", "SfprThing.Spin"),
+                                           (13, "library-missing", "SfprThing.Gone"),
+                                           (14, "library-params", "SfprLib.Plain"),
+                                           (17, "library-missing", "SfprThing.Gone")])
+
     def test_array_functions_are_not_the_library_s(self):
         write(self.lib, {"SfprRoot.psc": "Scriptname SfprRoot\nFunction Spin(float speed)\nEndFunction\n"})
         write(self.user, {"SfprUser.psc": "Scriptname SfprUser extends Quest\nSfprRoot[] Property All Auto\n"
