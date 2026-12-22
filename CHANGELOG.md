@@ -14,6 +14,7 @@
 - **`check --library`: a library file that isn't used is named.** When the folder holds two copies of a script, such as two versions side by side, or a `.psc` file whose script name can't be read, a note says which file was left out and which copy was used (`library_not_used` in `--json`). 0.3.0 leaves it out without a word.
 - **`callers --show-source`: a comment that ends in a backslash no longer brings in the next line.** 0.3.0 prints the line after it as a part of the call.
 - **`callers --quest`: a call through two casts, `((MyQuest01 as Quest) as MyRoles).SetReady()`, is listed as a call.** 0.3.0 lists it as a mention of the quest.
+- **`html`: the site's list of commands now has `callers`, and `check --library` and `check --forms`.** The list in sites made with 0.3.0 lacks them.
 
 ## 0.3.0 (2026-12-22)
 

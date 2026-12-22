@@ -105,6 +105,14 @@ class Html(Base):
         self.assertIn("These are the base game's own scripts.", home)  # the folder description column
         self.assertIn("The NS folder holds 1 script.", self.page("az.html"))
 
+    def test_command_list_names_callers_and_the_checks(self):
+        self.assertEqual(call("html", "--sources", self.src, "--out", self.out)[0], 0)
+        home = self.page("index.html")
+        listed = dict(re.findall(r"<li><code>([\w-]+)</code> (.*?)</li>", home))
+        self.assertIn("callers", listed)
+        self.assertIn("<code>--library</code>", listed["check"])
+        self.assertIn("<code>--forms</code>", listed["check"])
+
     def test_whats_new_lists_changes_between_builds(self):
         call("html", "--sources", self.src, "--out", self.out)
         with open(os.path.join(self.src, "Scripts", "Source", "Parent.psc"), "a", encoding="utf-8") as f:

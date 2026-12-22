@@ -721,7 +721,10 @@ def how_section(scripts, n_members, n_calls, sources, stamp, game, ck, earlier=F
         ("lookup", "tells you whether a function or event exists, which script it is on and what its flags are."),
         ("script", "lists every function and event on one script."),
         ("list", "lists every function with a flag, such as Latent or DebugOnly."),
-        ("check", "checks your mod's .psc or .pex scripts for calls that do nothing on consoles or should never ship."),
+        ("check", "checks your mod's .psc or .pex scripts for calls that do nothing on consoles or should never ship. "
+                  "With --library, it holds your calls against one version of another author's script library. With "
+                  "--forms, it looks up the IDs your scripts fetch in the plugins they name."),
+        ("callers", "lists the scripts that call a function or use a quest, with file, line and function."),
         ("compare", "tells you which of a mod's .psc files are Bethesda's scripts, changed or not."),
         ("build-local", "reads signatures from your own Creation Kit into a local cache."),
         ("diff", "compares the official name list with your Creation Kit's sources."),
@@ -742,7 +745,8 @@ def how_section(scripts, n_members, n_calls, sources, stamp, game, ck, earlier=F
         f'<p><a href="{REPO}" rel="noreferrer">sf-papyrus-ref</a> is a free, open-source tool (MIT license) for '
         "Starfield modders. It runs offline on Windows or Linux with Python's standard library. Besides "
         "<code>html</code>, which made this site, it has these commands:</p><ul>"
-        + "".join(f"<li><code>{esc(c)}</code> {esc(d)}</li>" for c, d in commands) + "</ul>"
+        + "".join(f"<li><code>{esc(c)}</code> " + re.sub(r"--\w+", r"<code>\g<0></code>", esc(d)) + "</li>"
+                  for c, d in commands) + "</ul>"
         '<h3>How to make your own copy</h3><ol>'
         f'<li>Install Python 3.11 or newer, and download sf-papyrus-ref from its '
         f'<a href="{REPO}/releases" rel="noreferrer">releases page</a>.</li>'
