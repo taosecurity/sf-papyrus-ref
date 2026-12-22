@@ -27,9 +27,10 @@ VAR_RE = re.compile(rf"(?i)^\s*(?P<type>{TYPE})\s+(?P<name>{IDENT})\s*(?:=|$|\b(
 MEMBER_FLAGS = ("native", "global", "debugonly", "betaonly")
 
 
-def clean(text, keep_strings=False):
+def clean(text, keep_strings=False, strings=None):
     """Source with comments (and, unless keep_strings, string contents) removed and continued lines joined.
-    Returns [(line_number, text)] with the line number of each logical line's first physical line."""
+    Returns [(line_number, text)] with the line number of each logical line's first physical line. strings is a list
+    that gets each string as written, quotes included: the nth "" in the result stands for the nth one."""
     out, i, n = [], 0, len(text)
     buf = []
     while i < n:
@@ -52,6 +53,8 @@ def clean(text, keep_strings=False):
             while j < n and text[j] != '"' and text[j] != "\n":
                 j += 2 if text[j] == "\\" else 1
             buf.append(text[i:j + 1] if keep_strings else '""')
+            if strings is not None:
+                strings.append(text[i:j + 1])
             i = min(j + 1, n)
         else:
             buf.append(c)
@@ -172,15 +175,44 @@ CALL_RE = re.compile(rf"(?:(?P<pre>(?:\bas\s+(?P<cast>{TYPE})\s*\)|(?<!\w)(?P<ob
                      rf"\s*\.\s*)|(?<![\w.]))(?P<name>{IDENT})\s*\(")
 
 
+CONST_RE = re.compile(rf"(?i)^\s*(?:int|string)\s+(?:property\s+)?(?P<name>{IDENT})\s*=\s*"
+                      r'(?P<value>"(?:[^"\\]|\\.)*"|-?\w+)(?P<flags>[\w\s]*)$')
+
+
+def literal(text):
+    """The value of an Int or String literal as written in a script, or None for anything else."""
+    text = text.strip()
+    if re.fullmatch(r'"(?:[^"\\]|\\.)*"', text):
+        return text[1:-1]
+    if re.fullmatch(r"(?i)0x[0-9a-f]+|-?[0-9]+", text):
+        return int(text, 16 if text[:2].lower() == "0x" else 10)
+    return None
+
+
+def read_constants(text):
+    """{lowercase name: value} for the Int and String variables and properties declared Const or AutoReadOnly with a
+    literal value."""
+    out = {}
+    for _, line in clean(text, keep_strings=True):
+        m = CONST_RE.match(line)
+        if m and {"const", "autoreadonly"} & set(m.group("flags").lower().split()):
+            value = literal(m.group("value"))
+            if value is not None:
+                out[m.group("name").lower()] = value
+    return out
+
+
 def read_calls(text):
     """The script's name, parent and every call it makes:
     {'name', 'extends', 'own': {lowercase names declared here}, 'imports': [Import lines], 'calls': [call]}.
     Each call: {'line', 'function': the function or event it is in, 'name', 'args': [argument texts], 'target':
-    ('static'|'var'|'cast'|'self'|'parent'|'unknown', text), 'loop': bool, 'types': {variable -> type} in scope}."""
+    ('static'|'var'|'cast'|'self'|'parent'|'unknown', text), 'loop': bool, 'types': {variable -> type} in scope,
+    'as': the type its result is cast to on the spot, or ""}."""
     info = {"name": "", "extends": "", "own": set(), "imports": [], "calls": []}
     script_vars, fn_vars = {}, {}
     depth = 0
-    lines = clean(text)
+    strings = []
+    lines = clean(text, strings=strings)
     # First pass: names, imports and script-level declarations, which Papyrus allows anywhere in the file.
     in_fn = False
     for _, line in lines:
@@ -207,7 +239,9 @@ def read_calls(text):
         if m and m.group("type").lower().rstrip("[]") not in KEYWORDS and m.group("name").lower() not in KEYWORDS:
             script_vars[m.group("name").lower()] = m.group("type")
     in_fn, fn_name = False, ""
+    here = after = 0  # the strings on this line are strings[here:after]
     for num, line in lines:
+        here, after = after, after + line.count('""')
         low = line.strip().lower()
         if SCRIPTNAME_RE.match(line):
             continue
@@ -258,8 +292,12 @@ def read_calls(text):
                 target = ("unknown", "")
             else:
                 target = ("self", "")
+            texts = iter(strings[here + line[:cm.end()].count('""'):after])
+            args = [re.sub('""', lambda _: next(texts), x) for x in split_args(line[cm.end():])]
+            cast = re.match(rf"(?i)\s*as\s+({TYPE})", split_params(line[cm.end() - 1:])[1])
             info["calls"].append({"line": num, "function": fn_name, "name": name, "target": target, "loop": depth > 0,
-                                  "types": {**script_vars, **fn_vars}, "args": split_args(line[cm.end():])})
+                                  "types": {**script_vars, **fn_vars}, "args": args,
+                                  "as": cast.group(1) if cast else ""})
         if re.match(r"(?i)^endwhile\b", low):
             depth = max(0, depth - 1)
     return info

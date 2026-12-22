@@ -1,0 +1,189 @@
+# SPDX-License-Identifier: MIT
+# SPDX-FileCopyrightText: 2026 Richard Bejtlich
+"""Tests for check --forms, on made-up scripts and plugins. Run: python -I -m unittest discover -s tests"""
+import contextlib
+import importlib.util
+import io
+import json
+import os
+import struct
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+FIXTURES = os.path.join(ROOT, "tests", "fixtures")
+spec = importlib.util.spec_from_file_location("sf_papyrus_ref", os.path.join(ROOT, "sf_papyrus_ref.py"))
+ref_mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(ref_mod)
+
+LIGHT, MEDIUM = 0x100, 0x400
+
+
+def record(sig, form_id, body=b"", flags=0):
+    return struct.pack("<4sIII8x", sig, len(body), flags, form_id) + body
+
+
+def sub(sig, body):
+    return struct.pack("<4sH", sig, len(body)) + body
+
+
+def plugin(flags, masters, records, before_masters=b""):
+    """A plugin's bytes: its header, then one group that holds the (type, FormID) records."""
+    head = sub(b"HEDR", bytes(12)) + before_masters
+    head += b"".join(sub(b"MAST", m.encode() + b"\0") + sub(b"DATA", bytes(8)) for m in masters)
+    body = b"".join(record(s, i, b"abc") for s, i in records)
+    return record(b"TES4", 0, head, flags) + struct.pack("<4sI4sI8x", b"GRUP", 24 + len(body), b"MISC", 0) + body
+
+
+PLUGINS = {
+    "SfprBase.esm": plugin(0, [], [(b"QUST", 0x000801), (b"REFR", 0x000802)]),
+    # one full master, so its own records start with 01; it changes SfprBase's 0x000801
+    "SfprFull.esm": plugin(0, ["SfprBase.esm"], [(b"QUST", 0x00000801), (b"REFR", 0x01000801), (b"QUST", 0x01000802),
+                                                 (b"ACHR", 0x01000803)]),
+    "SfprMedium.esm": plugin(MEDIUM, ["SfprBase.esm"], [(b"MISC", 0xFD001234)]),
+    "SfprLight.esm": plugin(LIGHT, ["SfprBase.esm"], [(b"MISC", 0xFE000800), (b"KYWD", 0x01000801)]),
+    # a top byte past the one full master is its own too: some tools count the light master
+    "SfprOdd.esm": plugin(LIGHT, ["SfprBase.esm", "SfprLight.esm"], [(b"MISC", 0x02000807)]),
+    "SfprLight2.esm": plugin(LIGHT, ["SfprBase.esm", "SfprLight.esm"], [(b"MISC", 0xFE000805), (b"MISC", 0xFE001806)]),
+}
+
+
+def run(*argv):
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = ref_mod.main(["check", *argv, "--quiet", "--no-local"])
+    return code, out.getvalue(), err.getvalue()
+
+
+class Forms(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.data = os.path.join(self.tmp.name, "game data")
+        os.makedirs(self.data)
+        for name, content in PLUGINS.items():
+            self.put(name, content)
+
+    def put(self, name, content):
+        with open(os.path.join(self.data, name), "wb") as f:
+            f.write(content)
+
+    def script(self, *calls):
+        path = os.path.join(self.tmp.name, "SfprUser.psc")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("Scriptname SfprUser extends Quest\nFunction Go()\n" + "\n".join(calls) + "\nEndFunction\n")
+        return path
+
+    def look(self, path):
+        code, out, err = run(path, "--forms", "--data", self.data, "--json")
+        doc = json.loads(out)
+        return code, doc, [(x["rule"], x["call"]) for x in doc["findings"]], err
+
+    def missing(self, *calls):
+        """The IDs reported as missing for calls written as (ID text, plugin)."""
+        path = self.script(*(f'  Game.GetFormFromFile({i}, "{p}")' for i, p in calls))
+        _, doc, rows, _ = self.look(path)
+        self.assertEqual(len(doc["forms_looked_up"]), len(calls))
+        self.assertTrue(all(r == "form-missing" for r, _ in rows))
+        return [x["line"] - 3 for x in doc["findings"]]
+
+    def test_source_and_compiled_agree(self):
+        for ext in (".psc", ".pex"):
+            with self.subTest(ext):
+                code, doc, rows, _ = self.look(os.path.join(FIXTURES, "SfprForms" + ext))
+                self.assertEqual(code, 1)
+                self.assertEqual(rows, [("form-not-placed", 'Game.GetFormFromFile(0xA000802, "SfprFull.esm")'),
+                                        ("form-missing", 'Game.GetFormFromFile(0x0008FF, "SfprFull.esm")')])
+                self.assertEqual([x["line"] for x in doc["findings"]], [10, 11])
+                self.assertEqual([(x["line"], x["record_type"]) for x in doc["forms_looked_up"]],
+                                 [(9, "REFR"), (10, "QUST"), (11, ""), (15, "QUST")])
+                self.assertEqual([(x["line"], x["reason"]) for x in doc["forms_not_checked"]],
+                                 [(12, "its ID is not a constant in this script"),
+                                  (13, "its ID is not a constant in this script"),
+                                  (14, "SfprAbsent.esm is not in the --data folder")])
+
+    def test_ids_by_plugin_kind(self):
+        self.assertEqual(self.missing(("0x000801", "sfprbase.ESM"), ("0x000803", "SfprBase.esm")), [1])
+        self.assertEqual(self.missing(("0x1234", "SfprMedium.esm"), ("0xFD071234", "SfprMedium.esm"),
+                                      ("0x1235", "SfprMedium.esm"), ("0x011234", "SfprMedium.esm")), [2, 3])
+        self.assertEqual(self.missing(("0x800", "SfprLight.esm"), ("2049", "SfprLight.esm"),
+                                      ("0xFE123800", "SfprLight.esm"), ("0x802", "SfprLight.esm"),
+                                      ("0x1800", "SfprLight.esm")), [3, 4])
+        self.assertEqual(self.missing(("0x807", "SfprOdd.esm"), ("0x808", "SfprOdd.esm")), [1])
+        # SfprLight2's own records are FE001; FE000 is its light master, so 0x805 is not its own
+        self.assertEqual(self.missing(("0x806", "SfprLight2.esm"), ("0x805", "SfprLight2.esm")), [1])
+
+    def test_a_changed_record_belongs_to_the_master(self):
+        self.put("SfprPatch.esm", plugin(0, ["SfprBase.esm"], [(b"QUST", 0x00000801)]))
+        code, out, _ = run(self.script('  Game.GetFormFromFile(0x801, "SfprPatch.esm")'), "--forms", "--data", self.data)
+        self.assertEqual(code, 1)
+        self.assertIn("SfprPatch.esm only changes that QUST record, which belongs to SfprBase.esm. Name SfprBase.esm "
+                      "instead", out)
+
+    def test_placed_references(self):
+        path = self.script('  Actor a = Game.GetFormFromFile(0x803, "SfprFull.esm") as ObjectReference as Actor',
+                           '  Bool b = (Game.GetFormFromFile(0x802, "SfprFull.esm") as Quest).IsRunning()',
+                           '  Game.GetFormFromFile(0x802, "SfprFull.esm") as ObjectReference')
+        _, doc, rows, _ = self.look(path)
+        self.assertEqual([x["line"] for x in doc["findings"]], [5])
+        self.assertEqual(rows[0][0], "form-not-placed")
+
+    def test_strings_on_a_line_stay_with_their_call(self):
+        path = self.script('  Log("a, b" + "", Game.GetFormFromFile(0x801, "SfprFull.esm"), "SfprBase.esm") ; "x"',
+                           '  Log("" + Game.GetFormFromFile(0x803, "SfprFull.esm") + Game.GetFormFromFile(0x802, "SfprBase.esm"))')
+        _, doc, rows, _ = self.look(path)
+        self.assertEqual(rows, [])
+        self.assertEqual([(x["form_id"], x["plugin"]) for x in doc["forms_looked_up"]],
+                         [(0x801, "SfprFull.esm"), (0x803, "SfprFull.esm"), (0x802, "SfprBase.esm")])
+
+    def test_a_long_header_entry(self):
+        long_entry = sub(b"XXXX", struct.pack("<I", 70000)) + struct.pack("<4sH", b"ONAM", 0) + bytes(70000)
+        self.put("SfprLong.esm", plugin(0, ["SfprBase.esm"], [(b"MISC", 0x01000800)], long_entry))
+        self.assertEqual(self.missing(("0x800", "SfprLong.esm"), ("0x801", "SfprLong.esm")), [1])
+
+    def test_a_missing_master_is_named(self):
+        self.put("SfprLost.esm", plugin(LIGHT, ["SfprGone.esm"], [(b"MISC", 0xFE000800)]))
+        code, doc, rows, _ = self.look(self.script('  Game.GetFormFromFile(0x800, "SfprLost.esm")'))
+        self.assertEqual((code, rows), (0, []))
+        self.assertEqual(doc["forms_not_checked"][0]["reason"],
+                         "SfprGone.esm, which SfprLost.esm needs, is not in the --data folder")
+
+    def test_damaged_plugins_are_errors(self):
+        for content, why in ((PLUGINS["SfprBase.esm"][:-2], "damaged or cut off"),
+                             (PLUGINS["SfprBase.esm"][:-20], "damaged or cut off"),
+                             (PLUGINS["SfprBase.esm"][:30], "inside its header"), (b"not a plugin", "TES4")):
+            with self.subTest(why):
+                self.put("SfprBad.esm", content)
+                code, out, err = run(self.script('  Game.GetFormFromFile(0x999, "SfprBad.esm")'), "--forms",
+                                     "--data", self.data)
+                self.assertEqual(code, 2)
+                self.assertIn("SfprBad.esm: ", err)
+                self.assertIn(why, err)
+                self.assertIn("this GetFormFromFile call was not checked: SfprBad.esm could not be read", out)
+
+    def test_result_line_counts_the_rows(self):
+        code, out, _ = run(os.path.join(FIXTURES, "SfprForms.psc"), "--forms", "--data", self.data)
+        self.assertEqual(code, 1)
+        self.assertEqual((out.count(": error: "), out.count(": note: ")), (2, 3))
+        self.assertIn("found 2 errors and 0 warnings.", out)
+        self.assertIn("It looked up 4 GetFormFromFile calls in 1 plugin; 3 calls could not be checked.", out)
+
+    def test_the_folder_is_required(self):
+        path = os.path.join(FIXTURES, "SfprForms.psc")
+        for given in ([], ["--data", os.path.join(self.data, "typo")]):
+            code, _, err = run(path, "--forms", *given)
+            self.assertEqual(code, 2)
+            self.assertIn("--forms needs --data <folder>", err)
+            self.assertIn((given or ["official-names.json"])[-1] + " is not a folder", err)
+        code, _, err = run(path, "--forms", "--data", FIXTURES)
+        self.assertEqual(code, 2)
+        self.assertIn("no plugin (.esm, .esp or .esl)", err)
+
+    def test_nothing_changes_without_the_option(self):
+        code, out, _ = run(os.path.join(FIXTURES, "SfprForms.psc"), "--json")
+        self.assertEqual(code, 0)
+        self.assertFalse([k for k in json.loads(out) if k.startswith(("forms", "data_folder"))])
+
+
+if __name__ == "__main__":
+    unittest.main()

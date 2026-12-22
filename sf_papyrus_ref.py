@@ -26,6 +26,8 @@ default %LOCALAPPDATA%\\sf-papyrus-ref\\local.json, or ~/.cache/sf-papyrus-ref/l
 check also takes --allow Script.Name (never report it), --creations (DebugOnly is an error, except the Debug logging and on-screen calls such as Debug.Trace, Debug.TraceUser, Debug.Notification and Debug.MessageBox) and --strict.
 check --library <folder> also holds your calls against one version of another author's script library (its .psc or
 .pex files): a missing function or other parameters is an error. It compares argument counts and names, not types.
+check --forms --data <folder> also looks up each constant ID given to Game.GetFormFromFile in the plugin it names, in
+the game's Data folder: an ID that isn't there, or isn't a placed reference when it is cast to one, is an error.
 callers also takes --sources <folder or zip> and --show-source (print each source line too).
 
 The shipped list holds names, flags and links to the official Creation Kit wiki only. It never guesses: a name
@@ -72,6 +74,7 @@ def _load(name):
 
 pexread = _load("pexread")
 pscread = _load("pscread")
+pluginread = _load("pluginread")
 htmlsite = _load("htmlsite")
 
 
@@ -896,7 +899,9 @@ def params_problem(params, args):
 
 
 class Checker:
-    def __init__(self, ref, local, allow=(), creations=False, strict=False, library=None):
+    def __init__(self, ref, local, allow=(), creations=False, strict=False, library=None, forms=False):
+        # GetFormFromFile calls for --forms: the ones to look up, and the ones with a value only the game knows
+        self.forms, self.form_calls, self.forms_skipped = forms, [], []
         self.library = library  # {lowercase script name: declarations} from --library, or None
         self.library_calls, self.untyped, self.library_findings = 0, [], []
         if library is not None:
@@ -1053,6 +1058,55 @@ class Checker:
     def not_typed(self, where, line, name, holders, why):
         self.untyped.append({"file": where, "line": line, "call": name, "library_scripts": holders, "reason": why})
 
+    def form_call(self, where, line, form_id, plugin, cast, own):
+        """Note one Game.GetFormFromFile call to look up. form_id and plugin are None when they aren't constants."""
+        row = {"file": where, "line": line, "form_id": form_id, "plugin": plugin}
+        if not isinstance(form_id, int) or not isinstance(plugin, str):
+            what = " and ".join(w for w, bad in (("ID", not isinstance(form_id, int)),
+                                                 ("plugin name", not isinstance(plugin, str))) if bad)
+            self.forms_skipped.append({**row, "reason": f"its {what} is not a constant in this script"})
+            return
+        placed = any(s.lower() == "objectreference" for s in self.chain_of(cast, own))
+        self.form_calls.append((row, cast if placed else ""))
+
+    def look_up_forms(self, plugins):
+        """(findings, errors) for the noted calls. Each plugin is read once."""
+        wanted, found, findings, errors = {}, {}, [], []
+        for row, _ in self.form_calls:
+            wanted.setdefault(row["plugin"].lower(), (row["plugin"], set()))[1].add(row["form_id"])
+        for key, (name, ids) in wanted.items():
+            log.info("Looking up %d IDs in %s", len(ids), name)
+            try:
+                found[key] = plugins.find(name, ids)
+            except pluginread.NotInFolder as e:
+                need = "" if e.args[0] == name else f", which {name} needs,"
+                found[key] = f"{e.args[0]}{need} is not in the --data folder"
+            except (OSError, pluginread.PluginError) as e:
+                errors.append(str(e) if isinstance(e, pluginread.PluginError) else f"{e.filename}: {e.strerror or e}")
+                found[key] = f"{name} could not be read"
+        calls, self.form_calls = self.form_calls, []
+        for row, cast in calls:
+            hits, plugin = found[row["plugin"].lower()], row["plugin"]
+            if isinstance(hits, str):
+                self.forms_skipped.append({**row, "reason": hits})
+                continue
+            call = f'Game.GetFormFromFile(0x{row["form_id"] & 0xFFFFFFFF:06X}, "{plugin}")'
+            sig, owner = hits.get(row["form_id"], ("", ""))
+            self.form_calls.append(({**row, "record_type": sig}, cast))
+            if not sig:
+                rule, why = "form-missing", f"returns None: {plugin} has no record with that ID"
+            elif owner:
+                rule, why = "form-missing", (f"returns None: {plugin} only changes that {sig} record, which belongs to "
+                                             f"{owner}. Name {owner} instead")
+            elif cast and sig not in pluginread.PLACED:
+                rule, why = "form-not-placed", (f"as {cast} gives None: that ID holds record type {sig}, not a reference "
+                                                "placed in the world")
+            else:
+                continue
+            findings.append({"file": row["file"], "line": row["line"], "call": call, "rule": rule, "severity": "error",
+                             "confidence": "exact", "message": f"{call} {why}"})
+        return findings, errors
+
     def target_chain(self, own, call, where):
         """Type chain of the object a call from read_calls is made on; empty when its type is not known."""
         kind, val = call["target"]
@@ -1076,6 +1130,14 @@ class Checker:
         info = pscread.read_calls(text)
         own = (info["name"] or os.path.splitext(os.path.basename(path))[0], info["extends"])
         findings = []
+        if self.forms:
+            constants = pscread.read_constants(text)
+            for c in info["calls"]:
+                imported = c["target"] == ("self", "") and "game" in {s.lower() for s in info["imports"]}
+                on_game = c["target"][0] == "var" and c["target"][1].lower() == "game"
+                if c["name"].lower() == "getformfromfile" and (on_game or imported) and len(c["args"]) == 2:
+                    form_id, plugin = (constants.get(x.lower(), pscread.literal(x)) for x in c["args"])
+                    self.form_call(path, c["line"], form_id, plugin, c["as"], own)
         for c in info["calls"]:
             kind, val = c["target"]
             if kind == "self" and c["target"] == ("self", "") and c["name"].lower() not in info["own"]:
@@ -1130,6 +1192,13 @@ class Checker:
                             chain = []
                     line = lines[i] if i < len(lines) else 0
                     where_line = line or f"{fn['name']}#{i}"
+                    if (self.forms and op == "callstatic" and len(args) == 5
+                            and (args[0][1].lower(), name.lower()) == ("game", "getformfromfile")):
+                        form_id, plugin = (obj["constants"].get(v.lower(), (k, None))[1] if k == "ident" else v
+                                           for k, v in args[3:])
+                        after = fn["code"][i + 1] if i + 1 < len(fn["code"]) else ("", [])
+                        cast = after[0] == "cast" and after[1][1] == args[2] and types.get(after[1][0][1].lower())
+                        self.form_call(path, where_line, form_id, plugin, cast or "", own)
                     in_loop = any(a <= i <= b for a, b in loops)
                     findings += self.judge(path, where_line, name, self.resolve(chain, name), in_loop)
                     passed = len(args) - (2 if op == "callparent" else 3)  # after the name, object and result
@@ -1164,7 +1233,17 @@ class Checker:
 
 def cmd_check(ref, a):
     allow = [x for item in (a.allow or []) for x in item.split(",")]
-    library, errors = None, []
+    library, plugins, errors = None, None, []
+    if getattr(a, "forms", False):
+        if not os.path.isdir(a.plugins):
+            print(one_line("Error: --forms needs --data <folder>: the folder that holds the plugins, such as the "
+                           f"game's Data folder. {a.plugins} is not a folder."), file=sys.stderr)
+            return 2
+        plugins = pluginread.Plugins(a.plugins)
+        if not plugins.files:
+            print(one_line(f"Error: no plugin (.esm, .esp or .esl) in {a.plugins}. Pass the game's Data folder."),
+                  file=sys.stderr)
+            return 2
     folder = getattr(a, "library", None)
     if folder is not None:
         if not os.path.isdir(folder):
@@ -1178,7 +1257,7 @@ def cmd_check(ref, a):
             print(one_line(f"Error: no readable .psc or .pex script in {folder}. Pass the folder that holds the "
                            "library's scripts."), file=sys.stderr)
             return 2
-    ch = Checker(ref, a.local, allow, a.creations, a.strict, library)
+    ch = Checker(ref, a.local, allow, a.creations, a.strict, library, plugins is not None)
     findings, n = [], 0
     for p in a.paths:
         if not os.path.exists(p):
@@ -1189,9 +1268,16 @@ def cmd_check(ref, a):
         errors += e
         n += k
     findings += ch.library_findings
+    if plugins is not None:
+        f, e = ch.look_up_forms(plugins)
+        findings += f
+        errors += e
     if a.json:
         extra = {} if library is None else {"library": os.path.abspath(folder), "library_scripts": len(library),
                                             "library_calls": ch.library_calls, "not_typed": ch.untyped}
+        if plugins is not None:
+            extra.update(data_folder=os.path.abspath(a.plugins), forms_looked_up=[r for r, _ in ch.form_calls],
+                         forms_not_checked=ch.forms_skipped)
         out_json({**meta(ref), "files": n, "local_cache": a.local.path if a.local.doc else None,
                   "findings": findings, "errors": errors, **extra})
     else:
@@ -1202,6 +1288,8 @@ def cmd_check(ref, a):
             has = f" (the library's {', '.join(x['library_scripts'])} has one)" if x["library_scripts"] else ""
             print(one_line(f"{x['file']}:{x['line']}: note: {x['call']}() was not checked against the library: "
                            f"{x['reason']}{has}"))
+        for x in ch.forms_skipped:
+            print(one_line(f"{x['file']}:{x['line']}: note: this GetFormFromFile call was not checked: {x['reason']}"))
         for e in errors:
             print(one_line(f"Error: {e}"), file=sys.stderr)
         errs = sum(x["severity"] == "error" for x in findings)
@@ -1213,6 +1301,10 @@ def cmd_check(ref, a):
         if library is not None:
             print(one_line(f"It held {many(ch.library_calls, 'call')} against {many(len(library), 'script')} in "
                            f"{folder}; {many(len(ch.untyped), 'call')} could not be typed."))
+        if plugins is not None:
+            names = {r["plugin"].lower() for r, _ in ch.form_calls}
+            print(f"It looked up {many(len(ch.form_calls), 'GetFormFromFile call')} in {many(len(names), 'plugin')}; "
+                  f"{many(len(ch.forms_skipped), 'call')} could not be checked.")
         if not a.local.doc:
             print("Tip: run 'sf-papyrus-ref build-local' once so calls on inherited functions are matched exactly.")
     if errors:
@@ -1631,6 +1723,9 @@ def parser():
     p.add_argument("--library", metavar="FOLDER",
                    help="also report calls that are missing from this version of another author's script library "
                         "(a folder of its .psc or .pex files), or pass other parameters than it takes")
+    p.add_argument("--forms", action="store_true",
+                   help="also look up the constant IDs given to Game.GetFormFromFile in the plugins they name; needs "
+                        "--data with the folder that holds the plugins (the game's Data folder)")
     p = sub.add_parser("callers", parents=[common],
                        help="find what calls a function, or uses a quest, in your own Creation Kit script sources")
     p.add_argument("name", nargs="?", help="Name or Script.Name, for example SetStage or Quest.SetStage")
@@ -1662,6 +1757,8 @@ def main(argv=None):
         return 2
     if not a.quiet:
         print(BYLINE, file=sys.stderr)
+    if getattr(a, "forms", False):  # with --forms, --data is the plugins' folder
+        a.plugins, a.data = a.data, DEFAULT_DATA
     try:
         ref = Ref(a.data)
     except DataError as e:

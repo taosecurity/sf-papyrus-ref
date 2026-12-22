@@ -3,8 +3,8 @@
 """Read a compiled Papyrus script (.pex, Fallout 4 3.9 or Starfield 3.12) into plain Python data.
 
 Adapted from pex_compare.py in sf-pex-tools (same author, MIT), which describes the format in full. This copy
-keeps only what sf-papyrus-ref's `check` needs: each object's name and parent, its variable and property types,
-and each function's parameters, locals, instructions and source line numbers.
+keeps only what sf-papyrus-ref's `check` needs: each object's name and parent, its variable and property types, its
+constants' values, and each function's parameters, locals, instructions and source line numbers.
 Standard library only. It reads bytes; it never writes anything.
 """
 import struct
@@ -167,11 +167,14 @@ def read_pex(data, name):
             r.sref()
             for _ in range(r.u16()):
                 r.sref(), r.sref(), r.u32(), r.value(), r.u8(), r.sref()
-        obj["variables"] = {}
+        obj["variables"], obj["constants"] = {}, {}
         for _ in range(r.u16()):
             vname, vtype = r.sref(), r.sref()
-            r.u32(), r.value(), r.u8()
+            r.u32()
+            value = r.value()
             obj["variables"][vname.lower()] = vtype
+            if r.u8():  # a Const variable, or the one behind an Auto Const property (::Name_var)
+                obj["constants"][vname.lower()] = value
         if starfield:
             for _ in range(r.u16()):
                 r.sref()
