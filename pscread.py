@@ -235,9 +235,17 @@ def read_calls(text):
     strings = []
     lines = clean(text, strings=strings)
     # First pass: names, imports and script-level declarations, which Papyrus allows anywhere in the file.
-    in_fn = False
-    for _, line in lines:
+    in_fn = in_struct = False
+    members = set()  # the lines inside a Struct: a member is no variable of the script, whatever its name
+    for num, line in lines:
         low = line.strip().lower()
+        if in_struct:
+            in_struct = not low.startswith("endstruct")
+            members.add(num)
+            continue
+        if STRUCT_RE.match(line):
+            in_struct = True
+            continue
         m = SCRIPTNAME_RE.match(line)
         if m and not info["name"]:
             info["name"], info["extends"] = m.group("name"), m.group("ext") or ""
@@ -264,7 +272,7 @@ def read_calls(text):
     for num, line in lines:
         here, after = after, after + line.count('""')
         low = line.strip().lower()
-        if SCRIPTNAME_RE.match(line):
+        if num in members or SCRIPTNAME_RE.match(line):
             continue
         m = DECL_RE.match(line)
         if m:

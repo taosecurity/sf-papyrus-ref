@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0 (unreleased)
+
+### Fixes
+
+- **`check --library` and `callers`: a struct member no longer changes a property's type.** When a script had a struct with a member of the same name as one of its properties, the calls on that property were read as calls on the member's type. `check --library` could then pass a call that the library lacks, with exit code 0 and no note, and `callers` could name the wrong script. 0.3.0 has this bug. If you checked a script that has a struct with 0.3.0, check it again with 0.4.0.
+
 ## 0.3.0 (2026-12-22)
 
 ### What's new

@@ -103,6 +103,13 @@ class Forms(unittest.TestCase):
                                   (13, "its ID is not a constant in this script"),
                                   (14, "SfprAbsent.esm is not in the --data folder")])
 
+    def test_text_in_a_struct_does_not_shift_the_plugin_name(self):
+        path = os.path.join(self.tmp.name, "SfprUser.psc")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write('Scriptname SfprUser extends Quest\nStruct SfprPair\n  String Note = "SfprFull.esm"\nEndStruct\n'
+                    'Function Go()\n  Game.GetFormFromFile(0x000999, "SfprBase.esm")\nEndFunction\n')
+        self.assertEqual(self.look(path)[2], [("form-missing", 'Game.GetFormFromFile(0x000999, "SfprBase.esm")')])
+
     def test_allow_silences_the_lookups(self):
         path = self.script('  Game.GetFormFromFile(0x000999, "SfprBase.esm")')
         self.assertEqual(self.look(path)[0], 1)

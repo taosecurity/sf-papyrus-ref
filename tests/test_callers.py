@@ -123,6 +123,19 @@ class Callers(unittest.TestCase):
             self.assertEqual(self.where("Sfpr:Space.Go", sources=folder),
                              [("Sfpr:Space", 3, "Go", "Sfpr:Space.Go", "exact")])
 
+    def test_a_struct_member_does_not_change_a_property_s_type(self):
+        struct = "Struct SfprPair\n  SfprOther Helper\nEndStruct\n"
+        prop = "SfprRoles Property Helper Auto\n"
+        go = "Function Go()\n  Helper.SetReady(None)\nEndFunction\n"
+        for where, parts in (("after the property", (prop, struct, go)), ("before the property", (struct, go, prop))):
+            with self.subTest(where), tempfile.TemporaryDirectory() as folder:
+                for name, text in (("SfprRoles.psc", SOURCES["SfprRoles.psc"]), ("SfprOther.psc", SOURCES["SfprOther.psc"]),
+                                   ("SfprPairs.psc", "Scriptname SfprPairs extends Quest\n" + "".join(parts))):
+                    with open(os.path.join(folder, name), "w", encoding="utf-8") as f:
+                        f.write(text)
+                self.assertEqual([r[3] for r in self.where("SetReady", sources=folder) if r[0] == "SfprPairs"],
+                                 ["SfprRoles.SetReady"])
+
     def test_quest_uses(self):
         _, j = self.rows("--quest", "sfprquest01")
         self.assertEqual([(r["script"].rpartition(":")[2], r["line"], r["function"], r["use"], r["calls"])

@@ -129,6 +129,22 @@ class Library(unittest.TestCase):
         _, doc, rows = self.found()
         self.assertEqual(rows, [(4, "library-params", "SfprRoot.Spin"), (5, "library-missing", "SfprRoot.Gone")])
 
+    def test_a_struct_member_does_not_change_a_property_s_type(self):
+        """A struct's members are names inside the struct only, whatever property has the same name."""
+        struct = "Struct SfprPair\n  Quest Helper\n  String Note = \"a, b\"\nEndStruct\n"
+        prop = "SfprThing Property Helper Auto\n"
+        go = "Function Go()\n  Helper.Spin()\n  Helper.Gone()\nEndFunction\n"
+        for where, parts in (("after the property", (prop, struct, go)), ("before the property", (struct, go, prop)),
+                             ("after the function", (prop, go, struct)), ("first", (struct, prop, go))):
+            with self.subTest(where):
+                text = "Scriptname SfprUser extends Quest\n" + "".join(parts)
+                write(self.lib, {"SfprThing.psc": "Scriptname SfprThing\nFunction Spin(float speed)\nEndFunction\n"})
+                write(self.user, {"SfprUser.psc": text})
+                line = text[:text.index("Helper.Spin")].count("\n") + 1
+                code, doc, rows = self.found()
+                self.assertEqual((code, rows), (1, [(line, "library-params", "SfprThing.Spin"),
+                                                    (line + 1, "library-missing", "SfprThing.Gone")]))
+
     def test_array_functions_are_not_the_library_s(self):
         write(self.lib, {"SfprRoot.psc": "Scriptname SfprRoot\nFunction Spin(float speed)\nEndFunction\n"})
         write(self.user, {"SfprUser.psc": "Scriptname SfprUser extends Quest\nSfprRoot[] Property All Auto\n"
