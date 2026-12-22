@@ -143,11 +143,11 @@ def read_declarations(text):
         if re.match(r"(?i)^(auto\s+)?state\b", low):
             in_state = True
             continue
-        if low.startswith("endstate"):
+        if re.match(r"endstate\b", low):
             in_state = False
             continue
         if in_struct:
-            if low.startswith("endstruct"):
+            if re.match(r"endstruct\b", low):
                 in_struct = False
             continue
         m = STRUCT_RE.match(line)
@@ -245,7 +245,7 @@ def read_calls(text):
     for num, line in lines:
         low = line.strip().lower()
         if in_struct:
-            in_struct = not low.startswith("endstruct")
+            in_struct = not re.match(r"endstruct\b", low)
             members.add(num)
             continue
         if STRUCT_RE.match(line):

@@ -186,6 +186,15 @@ class Html(Base):
         self.assertIn('href="s/DefaultSetGlobalOnTriggerEnter.html#L5"', home)  # found past the block comment
         self.assertIsNotNone(htmlsite)
 
+    def test_types_whose_names_start_with_an_end_word(self):
+        """Only the whole word ends a struct or a state, not a type such as EndStructure or EndStateful."""
+        text = ("Scriptname SfprEnds extends Quest\nStruct SfprPair\n  EndStructure First\n  Function_ Second\n"
+                "EndStruct\nState Busy\n  Function Go()\n    EndStateful a\n  EndFunction\n  Function Stay()\n"
+                "  EndFunction\nEndState\nFunction Out()\nEndFunction\n")
+        got = ref_mod.htmlsite.collect(ref_mod.pscread, [("SfprEnds.psc", text)], ref_mod.log)["sfprends"]
+        self.assertEqual([(m["name"], m["line"], m["state"]) for m in got["members"]],
+                         [("SfprPair", 2, ""), ("Go", 7, "Busy"), ("Stay", 10, "Busy"), ("Out", 13, "")])
+
     def test_warning_links_and_how_made(self):
         call("html", "--sources", self.src, "--out", self.out)
         home = html.unescape(self.page("index.html"))

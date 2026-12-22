@@ -145,6 +145,14 @@ class Library(unittest.TestCase):
                 self.assertEqual((code, rows), (1, [(line, "library-params", "SfprThing.Spin"),
                                                     (line + 1, "library-missing", "SfprThing.Gone")]))
 
+    def test_a_type_whose_name_starts_with_endstruct_does_not_end_a_struct(self):
+        write(self.lib, {"SfprThing.psc": "Scriptname SfprThing\nFunction Spin(float speed)\nEndFunction\n"})
+        write(self.user, {"SfprUser.psc": "Scriptname SfprUser extends Quest\nSfprThing Property Helper Auto\n"
+                                          "Struct SfprPair\n  EndStructure Before\n  Quest Helper\nEndStruct\n"
+                                          "Function Go()\n  Helper.Spin()\n  Helper.Gone()\nEndFunction\n"})
+        self.assertEqual(self.found()[2], [(8, "library-params", "SfprThing.Spin"),
+                                           (9, "library-missing", "SfprThing.Gone")])
+
     def test_a_comment_inside_a_line_stands_for_a_space(self):
         """As the compiler reads it: Struct;/x/;SfprPair is Struct SfprPair, also when the comment holds a line break."""
         write(self.lib, {"SfprThing.psc": "Scriptname SfprThing\nFunction Spin(float speed)\nEndFunction\n"})

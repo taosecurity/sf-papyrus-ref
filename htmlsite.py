@@ -88,11 +88,11 @@ def read_script(pscread, rel, text):
             state = m.group("name")
             states.append({"name": state, "auto": bool(m.group("auto")), "line": num})
             continue
-        if low.startswith("endstate"):
+        if re.match(r"endstate\b", low):
             state = ""
             continue
         if in_struct:
-            in_struct = not low.startswith("endstruct")
+            in_struct = not re.match(r"endstruct\b", low)
             continue
         m = pscread.STRUCT_RE.match(line)
         if m:
