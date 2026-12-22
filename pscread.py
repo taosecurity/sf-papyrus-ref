@@ -401,7 +401,14 @@ def read_uses(text, name):
     use = re.compile(rf"(?i)(?<![\w:]){re.escape(name)}(?![\w:])"
                      rf"(?:(?:\s+as\s+{TYPE}\s*\))*\s*\.\s*(?P<call>{IDENT})\s*\()?")
     out, declared, fn_name = [], None, ""
+    in_struct = False  # a member is a name inside its struct only
     for num, line in clean(text):
+        if in_struct:
+            in_struct = not re.match(r"(?i)\s*endstruct\b", line)
+            continue
+        if STRUCT_RE.match(line):
+            in_struct = True
+            continue
         m = DECL_RE.match(line)
         if m:
             native = re.search(r"(?i)\bnative\b", split_params(line[m.start("name"):])[1])

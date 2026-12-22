@@ -175,6 +175,18 @@ class Callers(unittest.TestCase):
             code, out, _ = run("--quest", "SfprQuest01", "--sources", folder, "--no-local", "--json")
             self.assertEqual((code, len(json.loads(out)["errors"])), (2, 3))
 
+    def test_a_struct_member_is_not_a_use_of_a_quest(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with open(os.path.join(folder, "SfprPairs.psc"), "w", encoding="utf-8") as f:
+                f.write("Scriptname SfprPairs\nStruct SfprPair\n  Int SfprQuest01\n  Int Size\nEndStruct\n"
+                        "Quest Property Other Auto\n")
+            code, j = self.rows("--quest", "SfprQuest01", sources=folder)
+            self.assertEqual((code, j["results"]), (1, []))
+            with open(os.path.join(folder, "SfprPairs.psc"), "a", encoding="utf-8") as f:
+                f.write("Quest Property SfprQuest01 Auto\n")
+            self.assertEqual([(r["line"], r["use"]) for r in self.rows("--quest", "SfprQuest01", sources=folder)[1]["results"]],
+                             [(7, "declaration only")])
+
     def test_a_struct_is_not_a_function_of_its_name(self):
         with tempfile.TemporaryDirectory() as folder:
             for name, text in (("SfprBase", "Function Data(int a)\nEndFunction\n"),
