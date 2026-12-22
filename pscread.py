@@ -171,8 +171,19 @@ def read_declarations(text):
     return info
 
 
-CALL_RE = re.compile(rf"(?:(?P<pre>(?:\bas\s+(?P<cast>{TYPE})\s*\)|(?<![\w:])(?P<obj>(?:{IDENT}:)*{IDENT})\s*(?P<idx>\[[^\]]*\])?|\))"
-                     rf"\s*\.\s*)|(?<![\w.]))(?P<name>{IDENT})\s*\(")
+CALL_RE = re.compile(rf"(?:(?P<pre>(?:\bas\s+(?P<cast>{TYPE})\s*\)|(?<![\w:])(?P<obj>(?:{IDENT}:)*{IDENT})\s*"
+                     rf"(?P<idx>\[[^\[\]]*(?:\[[^\[\]]*\][^\[\]]*)*\])?|\))\s*\.\s*)|(?<![\w.]))(?P<name>{IDENT})\s*\(")
+
+
+def closes_arguments(line, close):
+    """Whether the ")" at this place ends a call's arguments, as in Name(x as Type), and not (x as Type)."""
+    depth = 0
+    for i in range(close, -1, -1):
+        depth += (line[i] == ")") - (line[i] == "(")
+        if depth == 0:
+            m = re.search(rf"({IDENT})\s*$", line[:i])
+            return bool(m) and m.group(1).lower() not in KEYWORDS
+    return False
 
 
 def find_calls(line):
@@ -283,7 +294,8 @@ def read_calls(text):
             if name.lower() in KEYWORDS and not cm.group("pre"):
                 continue
             if cm.group("cast"):
-                target = ("cast", cm.group("cast"))
+                result = closes_arguments(line, line.index(")", cm.end("cast")))
+                target = ("unknown", "") if result else ("cast", cm.group("cast"))
             elif cm.group("obj"):
                 obj = cm.group("obj")
                 if cm.start("obj") > 0 and line[:cm.start("obj")].rstrip().endswith("."):
@@ -327,7 +339,9 @@ def read_uses(text, name):
             fn_name = ""
         elif fn_name:
             for u in use.finditer(line):
-                entry = (num, fn_name, u.group("call") or "")
+                close = line.rfind(")", u.start(), u.start("call")) if u.group("call") else -1
+                on_result = close >= 0 and closes_arguments(line, close)  # Name(<name> as Type).Other()
+                entry = (num, fn_name, "" if on_result else u.group("call") or "")
                 if entry not in out:
                     out.append(entry)
         else:

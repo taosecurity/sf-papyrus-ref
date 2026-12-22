@@ -145,6 +145,22 @@ class Forms(unittest.TestCase):
                               "known, because SfprUnknown was not found")])
         self.assertEqual([x["line"] for x in doc["forms_looked_up"]], [3, 4, 6, 7])
 
+    def test_casts_to_built_in_types_are_no_scripts(self):
+        """If GetFormFromFile(...), the usual test for a mod, compiles to a cast to Bool."""
+        _, doc, rows, _ = self.look(self.script(*(f'  x = Game.GetFormFromFile(0x802, "SfprFull.esm") as {t}'
+                                                  for t in ("Bool", "string", "Var"))))
+        self.assertEqual((rows, doc["forms_not_checked"], len(doc["forms_looked_up"])), ([], [], 3))
+
+    def test_the_log_never_replaces_the_name_list(self):
+        names = os.path.join(self.tmp.name, "names.txt")
+        with open(ref_mod.DEFAULT_DATA, "rb") as f, open(names, "wb") as g:
+            g.write(f.read())
+        size = os.path.getsize(names)
+        with mock.patch.object(ref_mod, "DEFAULT_DATA", names):
+            code, _, err = run(self.script("  Go()"), "--forms", "--data", self.data, "--log", names)
+        self.assertEqual((code, os.path.getsize(names)), (2, size))
+        self.assertIn("is the same file as", err)
+
     def test_ids_the_game_itself_holds(self):
         """The player (0x14) and other IDs below 0x800 are in no plugin."""
         self.put("Starfield.esm", plugin(0, [], [(b"MISC", 0x07), (b"MISC", 0x801)]))

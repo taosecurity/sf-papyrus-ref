@@ -165,6 +165,27 @@ class Callers(unittest.TestCase):
         self.assertIn("ObjectReference", out)
         self.assertIn("build-local", out)
 
+    def test_a_parent_that_was_not_found_is_named(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with open(os.path.join(folder, "SfprMine.psc"), "w", encoding="utf-8") as f:
+                f.write("Scriptname SfprMine extends SfprAbsent\nFunction Go()\n  Spin()\nEndFunction\n")
+            code, out, _ = run("SfprMine.Spin", "--sources", folder, "--no-local")
+            self.assertEqual(code, 1)
+            self.assertNotIn("and its parents have no function", out)
+            self.assertIn("SfprMine has no function Spin of its own, and its parent SfprAbsent was not found", out)
+            self.assertEqual([(r[1], r[4]) for r in self.where("Spin", sources=folder)], [(3, "name only")])
+
+    def test_call_on_the_result_of_a_call(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with open(os.path.join(folder, "SfprMine.psc"), "w", encoding="utf-8") as f:
+                f.write("Scriptname SfprMine extends Quest\nQuest Property SfprQuest01 Auto\nFunction Go()\n"
+                        "  Owner(SfprQuest01 as Quest).Start()\n  Return (SfprQuest01 as Quest).Stop()\nEndFunction\n")
+            self.assertEqual([r[4] for name in ("Start", "Stop") for r in self.where(name, sources=folder)],
+                             ["name only", "exact"])
+            _, j = self.rows("--quest", "SfprQuest01", sources=folder)
+            self.assertEqual([(r["line"], r["use"], r["calls"]) for r in j["results"]],
+                             [(4, "mention", ""), (5, "call", "Stop")])
+
     def test_call_inside_an_index(self):
         with tempfile.TemporaryDirectory() as folder:
             with open(os.path.join(folder, "SfprSpots.psc"), "w", encoding="utf-8") as f:

@@ -295,6 +295,7 @@ It held 2 calls against 1 script in Library; 0 calls could not be typed.
 - A script in the library replaces the official list's names for that script.
 - A call whose object's type isn't known, or that leads to a script it can't find, is listed as a `note:` and not checked. That script can be one this version of the library lacks altogether, a parent or an Import.
 - It knows the scripts you check, the library's and the ones in your `build-local` cache, so give it your mod's whole folder.
+- When your scripts call a script that it found in your folder or the cache, but not in the library's folder or on the official list, the last line names that script. Your mod's own scripts and the game's quest scripts belong in that line. **If it names one of the library's scripts, this version of the library lacks it.**
 
 ## check --forms: do the IDs my script fetches exist?
 

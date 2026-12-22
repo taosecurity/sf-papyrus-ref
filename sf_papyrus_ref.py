@@ -909,6 +909,8 @@ def params_problem(params, args):
 
 # The game's own scripts that extend ObjectReference, for a check without a build-local cache.
 REFERENCE_SCRIPTS = {"objectreference", "actor", "spaceshipreference"}
+# Papyrus's own types, which are no scripts. A compiled If on an object casts it to Bool.
+BUILT_IN_TYPES = {"bool", "int", "float", "string", "var"}
 
 
 class Checker:
@@ -917,6 +919,7 @@ class Checker:
         self.forms, self.form_calls, self.forms_skipped = forms, [], []
         self.library = library  # {lowercase script name: declarations} from --library, or None
         self.library_calls, self.untyped, self.library_findings = 0, [], []
+        self.not_in_library = set()  # scripts called that neither the library nor the official list has
         if library is not None or forms:
             # What --library and --forms know of scripts: the cache, the scripts being checked and the library, whose
             # copy wins.
@@ -958,6 +961,12 @@ class Checker:
                 exists = True
         return flags, exists
 
+    def from_root(self, name):
+        """The answer for a call that no script of a fully known type declares. Every script has ScriptObject's
+        functions; any other name belongs to nothing known (another mod, SFSE)."""
+        flags, exists = self.flags_on("ScriptObject", name)
+        return [("ScriptObject", flags, "exact")] if exists else []
+
     def resolve(self, chain, name):
         """[(script, flags, confidence)] for a call to name on an object whose type chain is given.
         An empty chain means the type is not known: every official script with that name is a candidate."""
@@ -966,7 +975,7 @@ class Checker:
             if exists:
                 return [(self.ref.script_name(s) or s, flags, "exact")]
         if chain and chain[-1].lower() in self.local.scripts:
-            return []  # the type is known from the user's sources and has no such member (another mod, SFSE)
+            return self.from_root(name)
         return [(e["script"], set(e["flags"]), "name only") for e in self.ref.by_name.get(name.lower(), [])]
 
     def resolve_bare(self, chain, imports, name):
@@ -980,7 +989,7 @@ class Checker:
             if exists:
                 return [(self.ref.script_name(s) or s, flags, "exact")]
         if chain and chain[-1].lower() in self.local.scripts and not imports:
-            return []
+            return self.from_root(name)
         return [(e["script"], set(e["flags"]), "name only") for e in self.ref.by_name.get(name.lower(), [])]
 
     def chain_of(self, type_name, own=None):
@@ -1050,6 +1059,8 @@ class Checker:
                                              f"{why}: {m['sig']}")
                     return
             if s.lower() not in self.library and known.flags_on(s, name)[1]:
+                if not self.ref.script_name(s) and s.lower() != own.lower():
+                    self.not_in_library.add(known.spelled(s))
                 return  # declared by a script that is not the library's
         if known.flags_on("ScriptObject", name)[1]:
             return
@@ -1083,7 +1094,7 @@ class Checker:
                                                  ("plugin name", not isinstance(plugin, str))) if bad)
             self.forms_skipped.append({**row, "reason": f"its {what} is not a constant in this script"})
             return
-        chain = self.known.chain_of(cast, own)
+        chain = [] if cast.lower() in BUILT_IN_TYPES else self.known.chain_of(cast, own)
         placed = any(s.lower() in REFERENCE_SCRIPTS for s in chain)
         lost = "" if placed or not chain or self.known.known_script(chain[-1]) else chain[-1]
         self.form_calls.append((row, cast if placed or lost else "", lost))
@@ -1303,7 +1314,8 @@ def cmd_check(ref, a):
         errors += e
     if a.json:
         extra = {} if library is None else {"library": os.path.abspath(folder), "library_scripts": len(library),
-                                            "library_calls": ch.library_calls, "not_typed": ch.untyped}
+                                            "library_calls": ch.library_calls, "not_typed": ch.untyped,
+                                            "not_in_library": sorted(ch.not_in_library)}
         if plugins is not None:
             extra.update(data_folder=os.path.abspath(a.plugins), forms_looked_up=[r for r, _, _ in ch.form_calls],
                          forms_not_checked=ch.forms_skipped)
@@ -1330,6 +1342,9 @@ def cmd_check(ref, a):
         if library is not None:
             print(one_line(f"It held {many(ch.library_calls, 'call')} against {many(len(library), 'script')} in "
                            f"{folder}; {many(len(ch.untyped), 'call')} could not be typed."))
+            if ch.not_in_library:
+                print(one_line("Calls to these scripts were not held, because that folder doesn't have them (your mod's "
+                               f"own scripts and the game's belong here): {', '.join(sorted(ch.not_in_library))}."))
         if plugins is not None:
             names = {r["plugin"].lower() for r, _, _ in ch.form_calls}
             print(f"It looked up {many(len(ch.form_calls), 'GetFormFromFile call')} in {many(len(names), 'plugin')}; "
@@ -1456,6 +1471,9 @@ def cmd_callers(ref, a):
                     note = (f"{ch.spelled(script)} has no function {name} of its own, and the parents of "
                             f"{ch.spelled(end)} are not known. Run build-local so callers can follow them, or search "
                             f"for the function on the script that declares it: {', '.join(has)}.")
+                elif known and not ch.known_script(end):
+                    note = (f"{ch.spelled(script)} has no function {name} of its own, and its parent {end} was not found "
+                            f"in the sources or the build-local cache. Search for {name} alone to list calls by name.")
             elif declarer.lower() != script.lower():
                 note = f"{ch.spelled(script)} inherits {name} from {ch.spelled(declarer)}, so this lists every call to that one."
         spellings = [m["name"] for s in ([local.scripts[declarer.lower()]] if declarer.lower() in local.scripts
@@ -1817,14 +1835,14 @@ def main(argv=None):
     if not a.cmd:
         ap.print_help()
         return 2
+    if getattr(a, "forms", False):  # with --forms, --data is the plugins' folder
+        a.plugins, a.data = a.data, DEFAULT_DATA
     problem = setup_logging(a)
     if problem:
         print(f"Error: {problem}", file=sys.stderr)
         return 2
     if not a.quiet:
         print(BYLINE, file=sys.stderr)
-    if getattr(a, "forms", False):  # with --forms, --data is the plugins' folder
-        a.plugins, a.data = a.data, DEFAULT_DATA
     try:
         ref = Ref(a.data)
     except DataError as e:

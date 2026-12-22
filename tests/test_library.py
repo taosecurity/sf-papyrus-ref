@@ -150,6 +150,42 @@ class Library(unittest.TestCase):
                                           "Function Go()\n  Spots[SfprLib.Gone()].Disable()\nEndFunction\n"})
         self.assertEqual(self.found()[2], [(4, "library-missing", "SfprLib.Gone")])
 
+    def test_call_on_the_result_of_a_call(self):
+        """Name(x as Type).Other() is a call on what Name returns, not on Type; (x as Type).Other() is on Type."""
+        write(self.lib, {"SfprRoot.psc": "Scriptname SfprRoot\nFunction Spin(float speed)\nEndFunction\n"})
+        write(self.user, {"SfprUser.psc": "Scriptname SfprUser extends Quest\nFunction Go(Form akWhat)\n"
+                                          "  SfprMaker.Owner(akWhat as SfprRoot).Halt()\n"
+                                          "  If (akWhat as SfprRoot).Halt()\n  EndIf\nEndFunction\n"})
+        self.assertEqual(self.found()[2], [(4, "library-missing", "SfprRoot.Halt")])
+
+    def test_index_with_brackets_of_its_own(self):
+        write(self.lib, {"SfprRoot.psc": "Scriptname SfprRoot\nFunction Spin(float speed)\nEndFunction\n"})
+        write(self.user, {"SfprUser.psc": "Scriptname SfprUser extends Quest\nSfprRoot[] Property All Auto\n"
+                                          "GlobalVariable[] Property Counts Auto\nFunction Go()\n"
+                                          "  All[Counts[0].GetValueInt()].Spin()\n  All[Counts[0].GetValueInt()].Halt()\n"
+                                          "EndFunction\n"})
+        self.assertEqual(self.found()[2], [(5, "library-params", "SfprRoot.Spin"), (6, "library-missing", "SfprRoot.Halt")])
+
+    def test_scripts_outside_the_library_are_named(self):
+        """The mod's folder can hold a newer copy of a script that this version of the library lacks."""
+        write(self.user, {"SfprUser.psc": "Scriptname SfprUser extends Quest\nFunction Go()\n  SfprExtras.Spawn()\n"
+                                          "  Game.GetPlayer()\n  SfprLib.Plain(1)\nEndFunction\n",
+                          "SfprExtras.psc": "Scriptname SfprExtras\nFunction Spawn() global\nEndFunction\n"})
+        code, doc, rows = self.found()
+        self.assertEqual((code, rows, doc["not_in_library"]), (0, [], ["SfprExtras"]))
+        self.assertIn("Calls to these scripts were not held", run(self.user, "--library", self.lib)[1])
+        write(self.lib, {"SfprExtras.psc": "Scriptname SfprExtras\nFunction Spawn() global\nEndFunction\n"})
+        self.assertEqual(self.found()[1]["not_in_library"], [])
+        self.assertNotIn("were not held", run(self.user, "--library", self.lib)[1])
+
+    def test_library_keeps_a_warning_in_a_script_without_a_parent(self):
+        write(self.user, {"SfprUser.psc": "Scriptname SfprUser\nFunction Go(SfprUser akOther)\n  While True\n"
+                                          "    CallFunction(\"X\", None)\n    akOther.CallFunction(\"X\", None)\n"
+                                          "  EndWhile\nEndFunction\n"})
+        plain = [(x["line"], x["rule"]) for x in json.loads(run(self.user, "--json")[1])["findings"]]
+        self.assertEqual(plain, [(4, "latent-loop"), (5, "latent-loop")])
+        self.assertEqual([(x[0], x[1]) for x in self.found()[2]], plain)
+
     def test_no_scripts_in_library(self):
         empty = os.path.join(self.tmp.name, "empty")
         os.makedirs(empty)
