@@ -249,7 +249,8 @@ def read_calls(text):
     {'name', 'extends', 'own': {lowercase names declared here}, 'imports': [Import lines], 'calls': [call]}.
     Each call: {'line', 'function': the function or event it is in, 'name', 'args': [argument texts], 'target':
     ('static'|'var'|'cast'|'self'|'parent'|'unknown', text), 'loop': bool, 'types': {variable -> type} in scope,
-    'as': the type its result is cast to on the spot, or ""}."""
+    'as': the type its result is cast to on the spot, or "", 'params': {lowercase name: position} of the parameters that
+    the function it is in never changes (none for a function that the script has twice, as in a state)}."""
     info = {"name": "", "extends": "", "own": set(), "imports": [], "calls": []}
     script_vars, fn_vars = {}, {}
     depth = 0
@@ -289,6 +290,7 @@ def read_calls(text):
         if m and m.group("type").lower().rstrip("[]") not in KEYWORDS and m.group("name").lower() not in KEYWORDS:
             script_vars[m.group("name").lower()] = m.group("type")
     in_fn, fn_name = False, ""
+    fn_params, params_of = {}, {}
     here = after = 0  # the strings on this line are strings[here:after]
     for num, line in lines:
         here, after = after, after + line.count('""')
@@ -301,10 +303,15 @@ def read_calls(text):
             fn_vars, fn_name = {}, m.group("name")
             depth = 0
             params, _ = split_params(line[m.start("name"):])
-            for p in params.split(","):
+            twice = params_of.get(fn_name.lower())
+            fn_params = params_of.setdefault(fn_name.lower(), {})
+            for at, p in enumerate(params.split(",")):
                 pm = re.match(rf"\s*(?P<type>{TYPE})\s+(?P<name>{IDENT})", p)
                 if pm:
                     fn_vars[pm.group("name").lower()] = pm.group("type")
+                    fn_params[pm.group("name").lower()] = at
+            if twice is not None:
+                fn_params.clear()
             continue
         if re.match(r"(?i)^(endfunction|endevent)\b", low):
             in_fn, fn_vars, depth = False, {}, 0
@@ -318,6 +325,9 @@ def read_calls(text):
             (fn_vars if in_fn else script_vars)[m.group("name").lower()] = m.group("type")
         if not in_fn:
             continue
+        m = re.match(rf"\s*({IDENT})\s*[-+*/%]?=(?!=)", low)
+        if m:
+            fn_params.pop(m.group(1), None)
         if re.match(r"(?i)^while\b", low):
             depth += 1
         for cm in find_calls(line):
@@ -354,7 +364,7 @@ def read_calls(text):
             cast = re.match(rf"(?i)\s*as\s+({TYPE})", after_call)
             info["calls"].append({"line": num, "function": fn_name, "name": name, "target": target, "loop": depth > 0,
                                   "types": {**script_vars, **fn_vars}, "args": args,
-                                  "as": cast.group(1) if cast else ""})
+                                  "as": cast.group(1) if cast else "", "params": fn_params})
         if re.match(r"(?i)^endwhile\b", low):
             depth = max(0, depth - 1)
     return info

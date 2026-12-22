@@ -103,6 +103,57 @@ class Forms(unittest.TestCase):
                                   (13, "its ID is not a constant in this script"),
                                   (14, "SfprAbsent.esm is not in the --data folder")])
 
+    def test_an_id_passed_through_a_function_of_the_script(self):
+        """The calls of a function that passes its own unchanged parameter on are looked up, one level deep."""
+        for ext in (".psc", ".pex"):
+            with self.subTest(ext):
+                code, doc, _, _ = self.look(os.path.join(FIXTURES, "SfprFetch" + ext))
+                self.assertEqual(code, 1)
+                call = 'Game.GetFormFromFile(0x000802, "SfprFull.esm")'
+                self.assertEqual(sorted((x["line"], x["rule"]) for x in doc["findings"]),
+                                 [(28, "form-missing"), (29, "form-not-placed"), (32, "form-missing"), (35, "form-missing")])
+                message = next(x["message"] for x in doc["findings"] if x["line"] == 29)
+                self.assertEqual(message.replace("objectreference", "ObjectReference"),  # as the .pex spells it
+                                 f"{call} as ObjectReference gives None: that ID holds record type QUST, not a reference "
+                                  "placed in the world (called through Fetch)")
+                self.assertEqual(sorted((x["line"], x["plugin"], x["through"]) for x in doc["forms_looked_up"]),
+                                 [(27, "SfprFull.esm", "Fetch"), (28, "SfprFull.esm", "Fetch"),
+                                  (29, "SfprFull.esm", "Fetch"), (31, "SfprBase.esm", "FetchIn"),
+                                  (32, "SfprBase.esm", "FetchIn"), (35, "SfprFull.esm", "Pick")])
+                only = "so only the calls of {0} in this script were looked up"
+                self.assertEqual(sorted((x["line"], x["reason"]) for x in doc["forms_not_checked"]),
+                                 [(11, "its ID is a parameter of Fetch, " + only.format("Fetch")),
+                                  (14, "its ID and plugin name are parameters of FetchIn, " + only.format("FetchIn")),
+                                  (18, "its ID is not a constant in this script"),
+                                  (21, "its ID is not a constant in this script (called through FetchIn)"),
+                                  (24, "its ID is a parameter of Pick, " + only.format("Pick")),
+                                  (30, "its ID is not a constant in this script (called through Fetch)")])
+
+    def test_a_function_that_is_not_followed(self):
+        """A function written twice (in a state too) or that changes its parameter keeps the note it had."""
+        fetch = 'Form Function Fetch(Int aiID)\n{}  Return Game.GetFormFromFile(aiID, "SfprFull.esm")\nEndFunction\n'
+        path = os.path.join(self.tmp.name, "SfprUser.psc")
+        for change in ("  aiID = 5\n", "  AIID += 1\n", "  aiID=5\n"):
+            with open(path, "w", encoding="utf-8") as f:
+                f.write("Scriptname SfprUser extends Quest\nFunction Go()\n  Fetch(0x999)\nEndFunction\n" + fetch.format(change))
+            _, doc, rows, _ = self.look(path)
+            self.assertEqual((rows, [x["line"] for x in doc["forms_not_checked"]]), ([], [7]), change)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("Scriptname SfprUser extends Quest\nFunction Go()\n  Fetch(0x999)\nEndFunction\n" + fetch.format("")
+                    + "State Busy\n" + fetch.format("") + "EndState\n")
+        _, doc, rows, _ = self.look(path)
+        self.assertEqual((rows, [x["line"] for x in doc["forms_not_checked"]]), ([], [6, 10]))
+
+    def test_a_comparison_does_not_change_a_parameter(self):
+        path = os.path.join(self.tmp.name, "SfprUser.psc")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("Scriptname SfprUser extends Quest\nFunction Go(Int aiID)\n  Other.Fetch(0x998)\n  Fetch(aiID)\n"
+                    "  Fetch(0x999)\nEndFunction\nForm Function Fetch(Int aiID, Bool abLog = False)\n  Bool b = aiID == 5\n"
+                    '  If aiID == 0 || abLog\n  EndIf\n  Return Game.GetFormFromFile(aiID, "SfprFull.esm")\nEndFunction\n')
+        _, doc, rows, _ = self.look(path)
+        self.assertEqual([(x["line"], x["rule"]) for x in doc["findings"]], [(5, "form-missing")])
+        self.assertEqual(sorted(x["line"] for x in doc["forms_not_checked"]), [4, 11])
+
     def test_text_in_a_struct_does_not_shift_the_plugin_name(self):
         path = os.path.join(self.tmp.name, "SfprUser.psc")
         with open(path, "w", encoding="utf-8") as f:
