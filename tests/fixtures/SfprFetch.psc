@@ -5,9 +5,9 @@ Int Property GoneID = 0x0008FF Auto Const
 String Property Other = "SfprBase.esm" Auto Const
 Int Property Changing = 0x000801 Auto
 ObjectReference Function Fetch(Int aiID)
-  If aiID == 0
-    Return None
-  EndIf
+  ; One lookup at every call, so a wrong ID is an error.
+  ; SfprBranch.psc has the functions
+  ; that test a parameter first.
   Return Game.GetFormFromFile(aiID, "SfprFull.esm") as ObjectReference
 EndFunction
 Form Function FetchIn(String asFile, Int aiID)

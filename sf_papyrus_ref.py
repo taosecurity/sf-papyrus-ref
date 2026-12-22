@@ -958,6 +958,23 @@ Passed = collections.namedtuple("Passed", "at")
 BUILT_IN_TYPES = {"bool", "int", "float", "string", "var"}
 
 
+def first_test(fn):
+    """Where a function of a .pex first tests a parameter, or a variable set from one: an index in its code."""
+    from_params = {n.lower() for n, _ in fn["params"]}
+    for i, (op, args) in enumerate(fn["code"]):
+        to = WRITES_TO.get(op, 0)
+        used = any(k == "ident" and v.lower() in from_params for at, (k, v) in enumerate(args) if at != to)
+        if used and op in ("jmpt", "jmpf"):
+            return i
+        if to is not None and to < len(args) and args[to][0] == "ident":
+            name = args[to][1].lower()
+            if used:
+                from_params.add(name)
+            elif name.startswith("::temp"):  # the compiler uses these again for something else
+                from_params.discard(name)
+    return len(fn["code"])
+
+
 class Checker:
     def __init__(self, ref, local, allow=(), creations=False, strict=False, library=None, forms=False, checked=None):
         # GetFormFromFile calls for --forms: the ones to look up, and the ones with a value only the game knows
@@ -1151,26 +1168,29 @@ class Checker:
         self.untyped.append({"file": where, "line": line, "call": name, "library_scripts": holders, "reason": why})
 
     def form_calls_of(self, where, gets, calls, own):
-        """Note the Game.GetFormFromFile calls of one script. gets: [(line, function, [ID, plugin name], cast)], and
+        """Note the Game.GetFormFromFile calls of one script. gets: [(line, function, [ID, plugin name], cast, asked)], and
         calls: {lowercase name of an own function: [(line, [arguments])]}. An argument is its constant, None or Passed.
-        When a function passes its parameter on, the calls of that function are looked up instead, one level deep."""
-        for line, fn, values, cast in gets:
+        When a function passes its parameter on, the calls of that function are looked up instead, one level deep. asked
+        says that the function tests a parameter first. Then, or when it makes several lookups, a wrong ID is a note."""
+        for line, fn, values, cast, asked in gets:
             passed = [w for w, v in zip(("ID", "plugin name"), values) if isinstance(v, Passed)]
             given = [(at, [args[v.at] if isinstance(v, Passed) and v.at < len(args) else v for v in values])
                      for at, args in calls.get(fn.lower(), [])] if passed else []
             if not any(isinstance(form_id, int) and isinstance(plugin, str) for _, (form_id, plugin) in given):
                 self.form_call(where, line, *values, cast, own)
                 continue
+            sure = not asked and sum(g[1].lower() == fn.lower() for g in gets) == 1
             for at, given_values in given:
-                self.form_call(where, at, *given_values, cast, own, fn)
+                self.form_call(where, at, *given_values, cast, own, fn, sure)
             form_id, plugin = (None if isinstance(v, Passed) else v for v in values)
             what = "ID and plugin name are parameters" if len(passed) > 1 else f"{passed[0]} is a parameter"
             self.forms_skipped.append({"file": where, "line": line, "form_id": form_id, "plugin": plugin, "reason":
                                        f"its {what} of {fn}, so only the calls of {fn} in this script were looked up"})
 
-    def form_call(self, where, line, form_id, plugin, cast, own, through=""):
+    def form_call(self, where, line, form_id, plugin, cast, own, through="", sure=True):
         """Note one Game.GetFormFromFile call to look up. form_id and plugin are constants, or anything else when they
-        aren't known. through is the function of the script that this line calls to get there."""
+        aren't known. through is the function of the script that this line calls to get there, and
+        sure whether that function makes this lookup at every call."""
         form_id, plugin = (None if isinstance(v, Passed) else v for v in (form_id, plugin))
         row = {"file": where, "line": line, "form_id": form_id, "plugin": plugin}
         if through:
@@ -1188,7 +1208,7 @@ class Checker:
             takes = f"which record types {cast} can be is not known"
             if not self.known.known_script(chain[-1]):
                 takes += f", because {chain[-1]} was not found"
-        self.form_calls.append((row, cast, takes))
+        self.form_calls.append((row, cast, takes, sure))
 
     def cast_as_call(self, where, line, name):
         """Note one CastAs call. name is the script name it gives, or anything else when it isn't a constant."""
@@ -1199,7 +1219,7 @@ class Checker:
     def look_up_forms(self, plugins):
         """(findings, errors) for the noted calls. Each plugin is read once."""
         wanted, found, findings, errors = {}, {}, [], []
-        for row, _, _ in self.form_calls:
+        for row, *_ in self.form_calls:
             wanted.setdefault(row["plugin"].lower(), (row["plugin"], set()))[1].add(row["form_id"])
         for key, (name, ids) in wanted.items():
             log.info("Looking up %d IDs in %s", len(ids), name)
@@ -1212,7 +1232,7 @@ class Checker:
                 errors.append(str(e) if isinstance(e, pluginread.PluginError) else f"{e.filename}: {e.strerror or e}")
                 found[key] = f"{name} could not be read"
         calls, self.form_calls = self.form_calls, []
-        for row, cast, takes in calls:
+        for row, cast, takes, sure in calls:
             hits, plugin = found[row["plugin"].lower()], row["plugin"]
             if isinstance(hits, str):
                 self.forms_skipped.append({**row, "reason": hits})
@@ -1226,7 +1246,7 @@ class Checker:
             if isinstance(takes, str) and sig and not owner and not deleted:
                 self.forms_skipped.append({**row, "reason": f"its ID holds record type {sig}, and {takes}"})
                 continue
-            self.form_calls.append(({**row, "record_type": sig}, cast, takes))
+            self.form_calls.append(({**row, "record_type": sig}, cast, takes, sure))
             if not sig:
                 rule, why = "form-missing", f"returns None: {plugin} has no record with that ID"
             elif owner:
@@ -1241,6 +1261,11 @@ class Checker:
                 rule, why = "form-wrong-type", (f"as {cast} gives None: that ID holds record type {sig}, not "
                                                 + " or ".join(", ".join(sorted(takes)).rsplit(", ", 1)))
             else:
+                continue
+            if not sure and "game.getformfromfile" not in self.allow:
+                self.form_calls.pop()
+                self.forms_skipped.append({**row, "reason": f"{row['through']} may not make or need this lookup for these "
+                                                            f"arguments; if it does, {call} {why}"})
                 continue
             if "through" in row:
                 why += f" (called through {row['through']})"
@@ -1283,7 +1308,7 @@ class Checker:
                 imported = c["target"] == ("self", "") and "game" in {s.lower() for s in info["imports"]}
                 on_game = c["target"][0] == "var" and c["target"][1].lower() == "game"
                 if c["name"].lower() == "getformfromfile" and (on_game or imported) and len(c["args"]) == 2:
-                    gets.append((c["line"], c["function"], values, c["as"]))
+                    gets.append((c["line"], c["function"], values, c["as"], c["asked"]))
                 if c["name"].lower() == "castas" and "castas" not in info["own"] and len(values) == 1:
                     self.cast_as_call(path, c["line"], values[0])
             self.form_calls_of(path, gets, own_calls, own)
@@ -1321,6 +1346,7 @@ class Checker:
                            if args and WRITES_TO.get(op, 0) is not None}
                 twice = sum(f["name"].lower() == fn["name"].lower() for f in obj["functions"]) > 1
                 kept = {} if twice else {n.lower(): at for at, (n, _) in enumerate(fn["params"]) if n.lower() not in written}
+                asked = first_test(fn)
                 loops = []
                 for i, (op, args) in enumerate(fn["code"]):
                     off = args[0][1] if op == "jmp" else args[1][1] if op in ("jmpt", "jmpf") else None
@@ -1355,7 +1381,7 @@ class Checker:
                             and (args[0][1].lower(), name.lower()) == ("game", "getformfromfile")):
                         after = fn["code"][i + 1] if i + 1 < len(fn["code"]) else ("", [])
                         cast = after[0] == "cast" and after[1][1] == args[2] and types.get(after[1][0][1].lower())
-                        gets.append((where_line, fn["name"], values, cast or ""))
+                        gets.append((where_line, fn["name"], values, cast or "", i > asked))
                     if self.forms and op == "callmethod" and name.lower() == "castas" and len(values) == 1:
                         self.cast_as_call(path, where_line, values[0])
                     in_loop = any(a <= i <= b for a, b in loops)
@@ -1445,7 +1471,7 @@ def cmd_check(ref, a):
                                             "library_calls": ch.library_calls, "not_typed": ch.untyped,
                                             "not_in_library": sorted(ch.not_in_library)}
         if plugins is not None:
-            extra.update(data_folder=os.path.abspath(a.plugins), forms_looked_up=[r for r, _, _ in ch.form_calls],
+            extra.update(data_folder=os.path.abspath(a.plugins), forms_looked_up=[r for r, *_ in ch.form_calls],
                          forms_not_checked=ch.forms_skipped, cast_as=ch.cast_as)
         out_json({**meta(ref), "files": n, "local_cache": a.local.path if a.local.doc else None,
                   "findings": findings, "errors": errors, **extra})
@@ -1481,7 +1507,7 @@ def cmd_check(ref, a):
                                "own scripts, the game's and a parent script's properties belong here): "
                                f"{', '.join(sorted(ch.not_in_library))}."))
         if plugins is not None:
-            names = {r["plugin"].lower() for r, _, _ in ch.form_calls}
+            names = {r["plugin"].lower() for r, *_ in ch.form_calls}
             print(f"It looked up {many(len(ch.form_calls), 'GetFormFromFile call')} in {many(len(names), 'plugin')}; "
                   f"{many(len(ch.forms_skipped), 'call')} could not be checked.")
             named = [x for x in ch.cast_as if x["script"] is not None]

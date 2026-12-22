@@ -129,6 +129,24 @@ class Forms(unittest.TestCase):
                                   (24, "its ID is a parameter of Pick, " + only.format("Pick")),
                                   (30, "its ID is not a constant in this script (called through Fetch)")])
 
+    def test_a_function_that_may_not_look_its_id_up(self):
+        """No error through a function whose parameters decide whether it makes a lookup, or that makes several."""
+        for ext in (".psc", ".pex"):
+            with self.subTest(ext):
+                _, doc, _, _ = self.look(os.path.join(FIXTURES, "SfprBranch" + ext))
+                self.assertEqual([(x["line"], x["rule"]) for x in doc["findings"] if x["rule"] != "debugonly"],
+                                 [(44, "form-missing")])
+                self.assertEqual(sorted((x["line"], x["plugin"]) for x in doc["forms_looked_up"]),
+                                 [(39, "SfprFull.esm"), (40, "SfprFull.esm"), (41, "SfprFull.esm"), (43, "SfprFull.esm"),
+                                  (44, "SfprFull.esm")])
+                notes = {(x["line"], x["plugin"]): x["reason"] for x in doc["forms_not_checked"] if "through" in x}
+                self.assertEqual(sorted(notes), [(38, "SfprFull.esm"), (40, "SfprBase.esm"), (41, "SfprBase.esm"),
+                                                 (42, "SfprFull.esm")])
+                self.assertEqual(notes[40, "SfprBase.esm"],
+                                 "Which may not make or need this lookup for these arguments; if it does, "
+                                 'Game.GetFormFromFile(0x000803, "SfprBase.esm") returns None: SfprBase.esm has no record '
+                                 "with that ID")
+
     def test_script_names_given_to_castas(self):
         """A name that no known script has is listed with its line, and is no error; a name only the game knows is noted."""
         for ext in (".psc", ".pex"):
@@ -184,10 +202,11 @@ class Forms(unittest.TestCase):
         with open(path, "w", encoding="utf-8") as f:
             f.write("Scriptname SfprUser extends Quest\nFunction Go(Int aiID)\n  Other.Fetch(0x998)\n  Fetch(aiID)\n"
                     "  Fetch(0x999)\nEndFunction\nForm Function Fetch(Int aiID, Bool abLog = False)\n  Bool b = aiID == 5\n"
-                    '  If aiID == 0 || abLog\n  EndIf\n  Return Game.GetFormFromFile(aiID, "SfprFull.esm")\nEndFunction\n')
+                    '  Form found = Game.GetFormFromFile(aiID, "SfprFull.esm")\n  If aiID == 0 || abLog\n  EndIf\n'
+                    "  Return found\nEndFunction\n")
         _, doc, rows, _ = self.look(path)
         self.assertEqual([(x["line"], x["rule"]) for x in doc["findings"]], [(5, "form-missing")])
-        self.assertEqual(sorted(x["line"] for x in doc["forms_not_checked"]), [4, 11])
+        self.assertEqual(sorted(x["line"] for x in doc["forms_not_checked"]), [4, 9])
 
     def test_text_in_a_struct_does_not_shift_the_plugin_name(self):
         path = os.path.join(self.tmp.name, "SfprUser.psc")
