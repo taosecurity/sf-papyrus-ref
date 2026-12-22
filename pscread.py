@@ -345,10 +345,10 @@ def read_calls(text):
 
 def read_uses(text, name):
     """Where a script uses a property or variable called `name`: [(line, function, call)], in file order.
-    `call` is the function called on it (also through a cast), or "" when the statement only mentions it. A script
+    `call` is the function called on it (also through casts), or "" when the statement only mentions it. A script
     that declares the name and never uses it gives one entry with an empty function."""
     use = re.compile(rf"(?i)(?<![\w:]){re.escape(name)}(?![\w:])"
-                     rf"(?:(?:\s+as\s+{TYPE}\s*\))?\s*\.\s*(?P<call>{IDENT})\s*\()?")
+                     rf"(?:(?:\s+as\s+{TYPE}\s*\))*\s*\.\s*(?P<call>{IDENT})\s*\()?")
     out, declared, fn_name = [], None, ""
     for num, line in clean(text):
         m = DECL_RE.match(line)
@@ -359,8 +359,8 @@ def read_uses(text, name):
             fn_name = ""
         elif fn_name:
             for u in use.finditer(line):
-                close = line.rfind(")", u.start(), u.start("call")) if u.group("call") else -1
-                on_result = close >= 0 and closes_arguments(line, close)  # Name(<name> as Type).Other()
+                # Name(<name> as Type).Other() and (Name(<name> as Type) as Type).Other() are calls on Name's result.
+                on_result = any(line[i] == ")" and closes_arguments(line, i) for i in range(u.start(), u.start("call")))
                 entry = (num, fn_name, "" if on_result else u.group("call") or "")
                 if entry not in out:
                     out.append(entry)

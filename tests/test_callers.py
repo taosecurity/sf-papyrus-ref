@@ -170,6 +170,20 @@ class Callers(unittest.TestCase):
         self.assertEqual([(r["line"], r["source"]) for r in j["results"]],
                          [(5, "SetReady(1) ; see C:\\Mods\\"), (7, "SetReady( \\ 2) ; see C:\\Mods\\")])
 
+    def test_quest_call_through_two_casts(self):
+        src = os.path.join(self.tmp.name, "casts")
+        os.makedirs(src)
+        with open(os.path.join(src, "SfprCasts.psc"), "w", encoding="utf-8") as f:
+            f.write("Scriptname SfprCasts extends Quest\nQuest Property SfprQuest01 Auto\nFunction Go()\n"
+                    "  ((SfprQuest01 as Quest) as SfprRoles).SetReady(None)\n"
+                    "  (((SfprQuest01 as Form) As Quest) as SfprRoles).Reset()\n"
+                    "  (Pick(SfprQuest01 as Form) as Quest).Start()\n"
+                    "  Pick((SfprQuest01 as Quest) as Form).GetFormID()\nEndFunction\n"
+                    "Form Function Pick(Form akWhat)\n  Return akWhat\nEndFunction\n")
+        _, j = self.rows("--quest", "SfprQuest01", sources=src)
+        self.assertEqual([(r["line"], r["use"], r["calls"]) for r in j["results"]],
+                         [(4, "call", "SetReady"), (5, "call", "Reset"), (6, "mention", ""), (7, "mention", "")])
+
     def test_nothing_found_exits_1(self):
         code, out, _ = run("SfprRoles.SetRedy", "--sources", self.src, "--no-local")
         self.assertEqual(code, 1)
