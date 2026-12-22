@@ -27,11 +27,10 @@ VAR_RE = re.compile(rf"(?i)^\s*(?P<type>{TYPE})\s+(?P<name>{IDENT})\s*(?:=|$|\b(
 MEMBER_FLAGS = ("native", "global", "debugonly", "betaonly")
 
 
-def clean(text, keep_strings=False, strings=None):
-    """Source with comments (and, unless keep_strings, string contents) removed and continued lines joined.
-    Returns [(line_number, text)] with the line number of each logical line's first physical line. strings is a list
+def code_lines(text, keep_strings=False, strings=None):
+    """The physical lines of a source without comments (and, unless keep_strings, string contents). strings is a list
     that gets each string as written, quotes included: the nth "" in the result stands for the nth one."""
-    out, i, n = [], 0, len(text)
+    i, n = 0, len(text)
     buf = []
     while i < n:
         c = text[i]
@@ -59,9 +58,14 @@ def clean(text, keep_strings=False, strings=None):
         else:
             buf.append(c)
             i += 1
-    phys = "".join(buf).replace("\r\n", "\n").replace("\r", "\n").split("\n")
-    line, start = "", None
-    for num, raw in enumerate(phys, 1):
+    return "".join(buf).replace("\r\n", "\n").replace("\r", "\n").split("\n")
+
+
+def clean(text, keep_strings=False, strings=None):
+    """The code_lines of a source with continued lines joined: [(line_number, text)], with the line number of each
+    logical line's first physical line."""
+    out, line, start = [], "", None
+    for num, raw in enumerate(code_lines(text, keep_strings, strings), 1):
         if start is None:
             start = num
         s = raw.rstrip()

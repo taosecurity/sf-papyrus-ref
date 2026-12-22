@@ -1404,11 +1404,11 @@ def cmd_check(ref, a):
 
 # ------------------------------------------------------------------ callers (search the user's own sources)
 
-def source_line(text, num):
-    """The physical line `num` of a source, with the lines a trailing backslash joins to it."""
-    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+def source_line(lines, code, num):
+    """The physical line `num` of a source, with the lines a trailing backslash joins to it. code is the same lines
+    without comments: a backslash at the end of a comment joins nothing."""
     out = lines[num - 1:num]
-    while out and out[-1].rstrip().endswith("\\") and num < len(lines):
+    while num < len(code) and code[num - 1].rstrip().endswith("\\"):
         out.append(lines[num])
         num += 1
     return " ".join(x.strip() for x in out)
@@ -1537,9 +1537,13 @@ def cmd_callers(ref, a):
         spellings += [e["name"] for e in ref.by_name.get(name.lower(), [])]
         rows = [] if script and not declarer else find_callers(ch, texts, declarer, (spellings or [name])[0])
     if a.show_source:
-        by_file = {rel.replace("\\", "/"): text for rel, text in texts}
+        by_file, split = {rel.replace("\\", "/"): text for rel, text in texts}, {}
         for r in rows:
-            r["source"] = source_line(by_file[r["file"]], r["line"])
+            if r["file"] not in split:
+                text = by_file[r["file"]]
+                split[r["file"]] = (text.replace("\r\n", "\n").replace("\r", "\n").split("\n"),
+                                    pscread.code_lines(text))
+            r["source"] = source_line(*split[r["file"]], r["line"])
     n_scripts, by_name = len({r["file"] for r in rows}), sum(r.get("confidence") == "name only" for r in rows)
     if a.json:
         out_json({**meta(ref), "query": query.strip(), "kind": "quest" if a.quest is not None else "function",

@@ -158,6 +158,18 @@ class Callers(unittest.TestCase):
         self.assertIn("    Crew.SetReady(None) ; SetReady(None)\n", out)
         self.assertIn("    (Other as SfprCrew).SetReady( \\ None)\n", out)
 
+    def test_show_source_does_not_join_a_line_after_a_comment(self):
+        """Only a backslash in the code joins the next line, as the reader of the calls sees it."""
+        src = os.path.join(self.tmp.name, "comments")
+        os.makedirs(src)
+        with open(os.path.join(src, "SfprNote.psc"), "w", encoding="utf-8") as f:
+            f.write("Scriptname SfprNote extends Quest\nFunction SetReady(int a)\nEndFunction\nFunction Go()\n"
+                    "  SetReady(1) ; see C:\\Mods\\\n  Stop()\n"
+                    "  SetReady( \\\n    2) ; see C:\\Mods\\\n  Stop()\nEndFunction\n")
+        _, j = self.rows("SetReady", "--show-source", sources=src)
+        self.assertEqual([(r["line"], r["source"]) for r in j["results"]],
+                         [(5, "SetReady(1) ; see C:\\Mods\\"), (7, "SetReady( \\ 2) ; see C:\\Mods\\")])
+
     def test_nothing_found_exits_1(self):
         code, out, _ = run("SfprRoles.SetRedy", "--sources", self.src, "--no-local")
         self.assertEqual(code, 1)
