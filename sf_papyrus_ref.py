@@ -961,6 +961,7 @@ class Checker:
     def __init__(self, ref, local, allow=(), creations=False, strict=False, library=None, forms=False, checked=None):
         # GetFormFromFile calls for --forms: the ones to look up, and the ones with a value only the game knows
         self.forms, self.form_calls, self.forms_skipped = forms, [], []
+        self.cast_as = []  # for --forms: the CastAs calls, with the script each one names and whether it is known
         self.library = library  # {lowercase script name: declarations} from --library, or None
         self.library_calls, self.untyped, self.library_findings = 0, [], []
         # scripts called that neither the library nor the official list has, and names that nothing known declares
@@ -1188,6 +1189,12 @@ class Checker:
                 takes += f", because {chain[-1]} was not found"
         self.form_calls.append((row, cast, takes))
 
+    def cast_as_call(self, where, line, name):
+        """Note one CastAs call. name is the script name it gives, or anything else when it isn't a constant."""
+        name = name if isinstance(name, str) else None
+        self.cast_as.append({"file": where, "line": line, "script": name,
+                             "found": None if name is None else self.known.known_script(name)})
+
     def look_up_forms(self, plugins):
         """(findings, errors) for the noted calls. Each plugin is read once."""
         wanted, found, findings, errors = {}, {}, [], []
@@ -1276,6 +1283,8 @@ class Checker:
                 on_game = c["target"][0] == "var" and c["target"][1].lower() == "game"
                 if c["name"].lower() == "getformfromfile" and (on_game or imported) and len(c["args"]) == 2:
                     gets.append((c["line"], c["function"], values, c["as"]))
+                if c["name"].lower() == "castas" and "castas" not in info["own"] and len(values) == 1:
+                    self.cast_as_call(path, c["line"], values[0])
             self.form_calls_of(path, gets, own_calls, own)
         for c in info["calls"]:
             kind, val = c["target"]
@@ -1346,6 +1355,8 @@ class Checker:
                         after = fn["code"][i + 1] if i + 1 < len(fn["code"]) else ("", [])
                         cast = after[0] == "cast" and after[1][1] == args[2] and types.get(after[1][0][1].lower())
                         gets.append((where_line, fn["name"], values, cast or ""))
+                    if self.forms and op == "callmethod" and name.lower() == "castas" and len(values) == 1:
+                        self.cast_as_call(path, where_line, values[0])
                     in_loop = any(a <= i <= b for a, b in loops)
                     chain = known.chain_of(on, own)
                     findings += self.judge(path, where_line, name, known.resolve(chain, name), in_loop)
@@ -1434,7 +1445,7 @@ def cmd_check(ref, a):
                                             "not_in_library": sorted(ch.not_in_library)}
         if plugins is not None:
             extra.update(data_folder=os.path.abspath(a.plugins), forms_looked_up=[r for r, _, _ in ch.form_calls],
-                         forms_not_checked=ch.forms_skipped)
+                         forms_not_checked=ch.forms_skipped, cast_as=ch.cast_as)
         out_json({**meta(ref), "files": n, "local_cache": a.local.path if a.local.doc else None,
                   "findings": findings, "errors": errors, **extra})
     else:
@@ -1449,6 +1460,10 @@ def cmd_check(ref, a):
             print(one_line(f"{x['file']}: note: this library file was not used: {x['reason']}"))
         for x in ch.forms_skipped:
             print(one_line(f"{x['file']}:{x['line']}: note: this GetFormFromFile call was not checked: {x['reason']}"))
+        for x in ch.cast_as:
+            if x["script"] is None:
+                print(one_line(f"{x['file']}:{x['line']}: note: this CastAs call was not checked: its script name is not a "
+                               "constant in this script"))
         for e in errors:
             print(one_line(f"Error: {e}"), file=sys.stderr)
         errs = sum(x["severity"] == "error" for x in findings)
@@ -1468,6 +1483,15 @@ def cmd_check(ref, a):
             names = {r["plugin"].lower() for r, _, _ in ch.form_calls}
             print(f"It looked up {many(len(ch.form_calls), 'GetFormFromFile call')} in {many(len(names), 'plugin')}; "
                   f"{many(len(ch.forms_skipped), 'call')} could not be checked.")
+            named = [x for x in ch.cast_as if x["script"] is not None]
+            if ch.cast_as:
+                print(f"It looked for the scripts that {many(len(named), 'CastAs call')} name; "
+                      f"{many(len(ch.cast_as) - len(named), 'call')} could not be checked.")
+            lost = sorted({x["script"].lower(): x["script"] for x in named if not x["found"]}.values())
+            if lost:
+                print(one_line("No script of these names was found among the scripts checked, the official list, your "
+                               "build-local cache and a --library folder (another mod's or a DLC's scripts belong here; "
+                               f"otherwise check the spelling): {', '.join(lost)}."))
         if not a.local.doc:
             print("Tip: run 'sf-papyrus-ref build-local' once so calls on inherited functions are matched exactly.")
     if errors:

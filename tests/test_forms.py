@@ -129,6 +129,39 @@ class Forms(unittest.TestCase):
                                   (24, "its ID is a parameter of Pick, " + only.format("Pick")),
                                   (30, "its ID is not a constant in this script (called through Fetch)")])
 
+    def test_script_names_given_to_castas(self):
+        """A name that no known script has is listed with its line, and is no error; a name only the game knows is noted."""
+        for ext in (".psc", ".pex"):
+            with self.subTest(ext):
+                path = os.path.join(FIXTURES, "SfprCast" + ext)
+                code, doc, rows, _ = self.look(path)
+                self.assertEqual((code, rows), (0, []))
+                self.assertEqual([(x["line"], x["script"], x["found"]) for x in doc["cast_as"]],
+                                 [(7, None, None), (10, "SfprCast", True), (11, "ObjectReference", True),
+                                  (12, "SfprSpace:Tipo", False), (13, "SfprOther", False), (14, None, None),
+                                  (15, "SfprOther", False)])
+                code, out, _ = run(path, "--forms", "--data", self.data)
+                self.assertEqual(code, 0)
+                self.assertEqual(out.count("note: this CastAs call was not checked: its script name is not a constant"), 2)
+                self.assertIn("It looked for the scripts that 5 CastAs calls name; 2 calls could not be checked.", out)
+                self.assertIn("No script of these names was found", out)
+                self.assertIn(": SfprOther, SfprSpace:Tipo.\n", out)
+
+    def test_a_castas_name_from_the_library_is_known(self):
+        lib = os.path.join(self.tmp.name, "lib")
+        os.makedirs(lib)
+        with open(os.path.join(lib, "SfprOther.psc"), "w", encoding="utf-8") as f:
+            f.write("Scriptname SfprOther extends Quest\n")
+        path = self.script('  CastAs("sfprother")')
+        self.assertEqual([x["found"] for x in self.look(path)[1]["cast_as"]], [False])
+        _, out, _ = run(path, "--forms", "--data", self.data, "--library", lib, "--json")
+        self.assertEqual([x["found"] for x in json.loads(out)["cast_as"]], [True])
+
+    def test_without_castas_nothing_is_said(self):
+        path = self.script('  Game.GetFormFromFile(0x801, "SfprBase.esm")')
+        self.assertEqual(self.look(path)[1]["cast_as"], [])
+        self.assertNotIn("CastAs", run(path, "--forms", "--data", self.data)[1])
+
     def test_a_function_that_is_not_followed(self):
         """A function written twice (in a state too) or that changes its parameter keeps the note it had."""
         fetch = 'Form Function Fetch(Int aiID)\n{}  Return Game.GetFormFromFile(aiID, "SfprFull.esm")\nEndFunction\n'
