@@ -1,5 +1,51 @@
 # Changelog
 
+## 0.3.0 (unreleased)
+
+### What's new
+
+- **`callers`: what calls this function?** It searches your own copy of the game's scripts (or a folder or zip of `.psc` files) for the calls of a function, or the uses of a quest, with file, line and function.
+- **`check --library`: will my script work with that version of a library?** It reports calls to functions that the version lacks, or that take other parameters there.
+- **`check --forms`: do the IDs my script fetches exist?** It looks up the constant IDs given to `Game.GetFormFromFile` in the plugins they name.
+- **The MCP server has a fifth tool, `papyrus_callers`**, and `papyrus_check` takes a library folder and a plugin folder.
+
+### Example
+
+All folders, scripts and plugins here are made up.
+
+    > sf-papyrus-ref callers MyRoles.SetReady --sources MyMod\Scripts\Source
+    sf-papyrus-ref 0.3.0 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
+    MyRoles.psc:7: Reset calls MyRoles.SetReady
+    MyStarter.psc:6: Go calls MyRoles.SetReady
+    It read 2 scripts from MyMod\Scripts\Source and found 2 calls to MyRoles.SetReady in 2 scripts.
+
+    > sf-papyrus-ref callers --quest MyQuest01 --sources MyMod\Scripts\Source
+    sf-papyrus-ref 0.3.0 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
+    MyStarter.psc:6: Go calls MyQuest01.SetReady
+    MyStarter.psc:7: Go calls MyQuest01.Start
+    It read 2 scripts from MyMod\Scripts\Source and found 2 uses of MyQuest01 in 1 script.
+    It matches the quest's EditorID as a property or variable name. A script can hold the quest under another name, which only the plugin shows.
+
+    > sf-papyrus-ref check Patch --library Library
+    sf-papyrus-ref 0.3.0 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
+    Patch\MyPatch.psc:4: error: CoolLib.Spawn is called with 2 argument(s); the library's version takes 1: Function Spawn(int aiCount) native global
+    Patch\MyPatch.psc:5: error: CoolLib.Despawn is not in this version of the library
+    It checked 1 file and found 2 errors and 0 warnings.
+    It held 2 calls against 1 script in Library; 0 calls could not be typed.
+
+    > sf-papyrus-ref check Forms --forms --data Data
+    sf-papyrus-ref 0.3.0 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
+    Forms\MyForms.psc:5: error: Game.GetFormFromFile(0x000999, "MyMod.esm") returns None: MyMod.esm has no record with that ID
+    Forms\MyForms.psc:6: error: Game.GetFormFromFile(0x000802, "MyMod.esm") as ObjectReference gives None: that ID holds record type MISC, not a reference placed in the world
+    It checked 1 file and found 2 errors and 0 warnings.
+    It looked up 3 GetFormFromFile calls in 1 plugin; 0 calls could not be checked.
+
+### Limits
+
+- `callers --quest` matches the EditorID as a property or variable name. A call through a chain such as `A.B.Name()` is marked `name only`, and a name inside a string is never a call.
+- `check --library` compares argument counts and names, not types, and doesn't check events.
+- `check --forms` passes an ID that lands on another real record, lists IDs that aren't constants as not checked, and doesn't see a property value set in the plugin.
+
 ## 0.2.6 (2026-12-17)
 
 ### What's new

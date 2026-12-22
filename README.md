@@ -1,6 +1,6 @@
 # sf-papyrus-ref
 
-sf-papyrus-ref answers "does this Papyrus function exist in Starfield, on which script, and is it safe on Xbox?" offline, from the command line, in about a tenth of a second. It also checks your mod's scripts for calls that never work on consoles or should never ship.
+sf-papyrus-ref answers "does this Papyrus function exist in Starfield, on which script, and is it safe on Xbox?" offline, from the command line, in about a tenth of a second. It also checks your mod's scripts for calls that never work on consoles or should never ship, holds them against a version of another author's library or against the plugins they fetch records from, and finds what calls a function in your own copy of the game's scripts.
 
 Download the latest zip from the [releases page](https://github.com/taosecurity/sf-papyrus-ref/releases), unzip it, open a Command Prompt in the folder and look a name up:
 
@@ -16,7 +16,7 @@ Look up a function. This run is on a fresh install, before `build-local`, so it 
 
 ```
 > sf-papyrus-ref lookup Debug.Notification
-sf-papyrus-ref 0.2.6 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
+sf-papyrus-ref 0.3.0 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
 Debug.Notification  (function)
   Flags: DebugOnly
   Official page: https://starfield.creationkit.bethesda.net/w/index.php?title=Notification_-_Debug
@@ -27,7 +27,7 @@ Check a script. The release zip holds a small made-up test script in `tests\fixt
 
 ```
 > sf-papyrus-ref check tests\fixtures\SfprFixture.psc --allow Debug.Trace
-sf-papyrus-ref 0.2.6 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
+sf-papyrus-ref 0.3.0 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
 tests\fixtures\SfprFixture.psc:8: warning: Debug.Notification is DebugOnly: it does nothing in release builds on Xbox and PlayStation
 tests\fixtures\SfprFixture.psc:11: warning: Utility.Wait is Latent and is called inside a loop: each pass waits for it to finish
 tests\fixtures\SfprFixture.psc:15: error: Game.Warning is BetaOnly: it is meant for beta builds and should never ship
@@ -44,6 +44,9 @@ It checked 1 file and found 1 error and 3 warnings.
   - **BetaOnly** calls, as errors. They are meant for Bethesda's beta builds and should never ship.
   - **DebugOnly** calls, as warnings, or as errors with `--creations` (except the Debug logging and on-screen calls (`Debug.Trace`, `Debug.TraceUser`, `Debug.Notification`, `Debug.MessageBox` and the like), which stay warnings). These calls do nothing in release builds on Xbox and PlayStation, so a `Debug.Notification` or `Debug.MessageBox` that the player should see is invisible on a console.
   - **Latent** calls inside a `While` loop, as warnings. The script waits for each one to finish on every pass.
+  - With `--library`, calls that don't fit one version of another author's script library.
+  - With `--forms`, `GetFormFromFile` IDs that the named plugin doesn't hold.
+- **It finds what calls a function.** `callers` searches your own copy of the game's scripts for the calls of a function, or the uses of a quest.
 - **It turns your Creation Kit's scripts into a website.** `html` builds a set of pages you open in your browser: search, one page per script with its functions and events, the inheritance tree, every place a function is called from, and the highlighted source. It is made from your own Creation Kit on your own PC and stays there.
 - **It tells you which scripts came from the Creation Kit.** `compare` checks a folder of `.psc` files against your Creation Kit's sources: identical, changed (and by how many lines), or not from the Creation Kit at all. Use it on a mod you downloaded to see which of Bethesda's scripts it changes.
 - **It helps AI agents.** `mcp` runs a small read-only server that Claude Code and other agents can query, so they look a name up instead of inventing one.
@@ -55,9 +58,9 @@ The five flags come from the official wiki: Latent, Non-delayed, DebugOnly, Beta
 sf-papyrus-ref needs Python 3.11 or newer, on Windows or Linux. There's nothing else to install, because it uses Python's standard library only.
 
 1. Install Python 3.11 or newer from [python.org](https://www.python.org/downloads/). On the first screen of the installer, tick **Add python.exe to PATH**. To check that it worked, open a new Command Prompt and type `python --version`. It should print a version number.
-2. Download `sf-papyrus-ref-0.2.6.zip` and its `.sha256` file from the [releases page](https://github.com/taosecurity/sf-papyrus-ref/releases).
-3. Check the zip. On Windows, run `certutil -hashfile sf-papyrus-ref-0.2.6.zip SHA256` and compare the result with the `.sha256` file. On Linux, run `sha256sum -c sf-papyrus-ref-0.2.6.zip.sha256`.
-4. Unzip it. In File Explorer, right-click the zip, choose **Extract All** and pick a folder, for example `C:\Tools`. The zip holds the files directly, so Windows makes one folder named after the zip, `C:\Tools\sf-papyrus-ref-0.2.6`, and nothing is nested inside it. On Linux, run `unzip sf-papyrus-ref-0.2.6.zip -d sf-papyrus-ref-0.2.6`. Keep its files together.
+2. Download `sf-papyrus-ref-0.3.0.zip` and its `.sha256` file from the [releases page](https://github.com/taosecurity/sf-papyrus-ref/releases).
+3. Check the zip. On Windows, run `certutil -hashfile sf-papyrus-ref-0.3.0.zip SHA256` and compare the result with the `.sha256` file. On Linux, run `sha256sum -c sf-papyrus-ref-0.3.0.zip.sha256`.
+4. Unzip it. In File Explorer, right-click the zip, choose **Extract All** and pick a folder, for example `C:\Tools`. The zip holds the files directly, so Windows makes one folder named after the zip, `C:\Tools\sf-papyrus-ref-0.3.0`, and nothing is nested inside it. On Linux, run `unzip sf-papyrus-ref-0.3.0.zip -d sf-papyrus-ref-0.3.0`. Keep its files together.
 5. Open the unzipped folder in File Explorer, click the address bar at the top, type `cmd` and press Enter. A Command Prompt window opens in that folder, ready for the commands below.
 6. Try it:
 
@@ -75,6 +78,8 @@ On Linux, use `./sf-papyrus-ref lookup Utility.Wait`. The launchers simply run `
 - **Latent:** a function that makes the script wait until it finishes, such as `Utility.Wait`.
 - **DebugOnly and BetaOnly:** functions that work only in debug or beta builds of the game. On Xbox and PlayStation they do nothing.
 - **SFSE:** the Starfield Script Extender, which adds features the game lacks, on PC only. Its functions aren't on the official list.
+- **Library:** scripts another author publishes for mods to call.
+- **FormID and EditorID:** the number and the name a record has in a plugin (an `.esm`, `.esp` or `.esl` file).
 - **MCP (Model Context Protocol):** a standard way for AI assistants to call a tool.
 
 ## lookup: where a name lives
@@ -83,7 +88,7 @@ Give it a name, or a script and a name. The Example above shows a name that exis
 
 ```
 > sf-papyrus-ref lookup Notifcation
-sf-papyrus-ref 0.2.6 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
+sf-papyrus-ref 0.3.0 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
 Notifcation: Not in the official list. It may be a script extender (SFSE) function, a function from another mod's script, or a made-up name. The Papyrus compiler is the final judge.
 Did you mean: Notification, OnStoryInfection, GetClassification, IsInFaction, GetLocation
 ```
@@ -94,7 +99,7 @@ Did you mean: Notification, OnStoryInfection, GetClassification, IsInFaction, Ge
 
 ```
 > sf-papyrus-ref script Utility
-sf-papyrus-ref 0.2.6 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
+sf-papyrus-ref 0.3.0 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
 Utility - Functions (25)
   CallGlobalFunction  [Latent, Non-delayed]
   CallGlobalFunctionNoWait  [Non-delayed]
@@ -111,7 +116,7 @@ Utility - Functions (25)
 
 ```
 > sf-papyrus-ref list --flag latent --script Utility
-sf-papyrus-ref 0.2.6 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
+sf-papyrus-ref 0.3.0 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
 Utility.CallGlobalFunction  (function)
 Utility.Wait  (function)
 Utility.WaitGameTime  (function)
@@ -123,7 +128,7 @@ Utility.WaitMenuPause  (function)
 
 ```
 > sf-papyrus-ref data
-sf-papyrus-ref 0.2.6 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
+sf-papyrus-ref 0.3.0 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
 Data file: ...\sf-papyrus-ref\data\official-names.json
 The list comes from official wiki revision 8392 and was built on 2026-11-24.
 It holds 103 scripts, 1401 functions, 540 events and 3 structs.
@@ -137,7 +142,7 @@ The shipped list holds names and flags only. Run this once to add signatures and
 
 ```
 > sf-papyrus-ref build-local
-sf-papyrus-ref 0.2.6 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
+sf-papyrus-ref 0.3.0 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
 It read 1702 scripts (8381 functions, events and structs) from C:\Program Files (x86)\Steam\steamapps\common\Starfield\Tools\ContentResources.zip.
 102 of the 103 scripts on the official list are among them.
 It saved the local cache to C:\Users\<you>\AppData\Local\sf-papyrus-ref\local.json. The cache stays on this machine, so never share it.
@@ -173,13 +178,45 @@ Names in your sources but not on the wiki: 497
 ...
 ```
 
+## callers: what calls this, in the game's own scripts
+
+`callers` searches script sources on your own PC: your Creation Kit's by default, or a folder of `.psc` files or a zip with `--sources`. It gives the file, line and function of every call:
+
+```
+> sf-papyrus-ref callers MyRoles.SetReady --sources MyMod\Scripts\Source
+sf-papyrus-ref 0.3.0 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
+MyRoles.psc:7: Reset calls MyRoles.SetReady
+MyStarter.psc:6: Go calls MyRoles.SetReady
+It read 2 scripts from MyMod\Scripts\Source and found 2 calls to MyRoles.SetReady in 2 scripts.
+```
+
+`--quest <EditorID>` instead finds the scripts that use a quest, and what they do with it:
+
+```
+> sf-papyrus-ref callers --quest MyQuest01 --sources MyMod\Scripts\Source
+sf-papyrus-ref 0.3.0 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
+MyStarter.psc:6: Go calls MyQuest01.SetReady
+MyStarter.psc:7: Go calls MyQuest01.Start
+It read 2 scripts from MyMod\Scripts\Source and found 2 uses of MyQuest01 in 1 script.
+It matches the quest's EditorID as a property or variable name. A script can hold the quest under another name, which only the plugin shows.
+```
+
+(`MyMod\Scripts\Source` is a made-up folder.) Fragment scripts, where quest stage code lives, are always read.
+
+- `callers Script.Name` for a function the script inherits searches the parent's function and says so. Each line also shows the object's own type when it differs.
+- `--quest` matches the EditorID as a property or variable name, and the fragment scripts named after the quest. A quest held under another name shows only in the plugin.
+- A call through another object (`A.B.Name()`), a function's return value or a property the parent script declares is marked `[name only]`.
+- A name inside a string, such as `CallFunction("Name")`, is never a call.
+- It prints no source lines unless you add `--show-source`. Those lines are the script author's text: keep them on your PC.
+- `--json` gives every result with `count`, `scripts_found` and `name_only`.
+
 ## html: browse your Creation Kit's scripts as a website
 
 `html` reads the script sources from your own Creation Kit and writes a website you open in your browser. It needs no internet and no server.
 
 ```
 > sf-papyrus-ref html
-sf-papyrus-ref 0.2.6 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
+sf-papyrus-ref 0.3.0 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
 It read 1702 scripts (8381 functions, events and structs) from C:\Program Files (x86)\Steam\steamapps\common\Starfield\Tools\ContentResources.zip.
 It linked 30068 calls to the function they reach.
 It wrote 1705 pages to C:\Users\<you>\AppData\Local\sf-papyrus-ref\site. Open C:\Users\<you>\AppData\Local\sf-papyrus-ref\site\index.html in your browser.
@@ -210,7 +247,7 @@ The pages hold Bethesda's script text, so **keep them on your PC or your home ne
 
 ```
 > sf-papyrus-ref compare MyMod\Scripts\Source --all
-sf-papyrus-ref 0.2.6 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
+sf-papyrus-ref 0.3.0 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
 identical  MyMod\Scripts\Source\Debug.psc
 not in CK  MyMod\Scripts\Source\MyQuestScript.psc  (Scriptname MyQuestScript)
 changed    MyMod\Scripts\Source\Utility.psc  (+4 -0 lines against Scripts/Source/Utility.psc)
@@ -238,6 +275,48 @@ The Example above shows its output on the bundled test script.
 - A finding marked `[name only]` was matched by its name alone, because the tool could not tell the object's type. Run `build-local` for exact matches. `--strict` also reports names that only some scripts flag.
 - It is a light reader, not a compiler. The Papyrus compiler stays the final judge of whether a script is correct.
 
+## check --library: will my script work with that version of a library?
+
+Your mod calls another author's script library, and the library has more than one version. `--library` takes a folder that holds one version's `.psc` or `.pex` files, and reports as an error each call to a function that version doesn't have, or that takes other parameters there:
+
+```
+> sf-papyrus-ref check Patch --library Library
+sf-papyrus-ref 0.3.0 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
+Patch\MyPatch.psc:4: error: CoolLib.Spawn is called with 2 argument(s); the library's version takes 1: Function Spawn(int aiCount) native global
+Patch\MyPatch.psc:5: error: CoolLib.Despawn is not in this version of the library
+It checked 1 file and found 2 errors and 0 warnings.
+It held 2 calls against 1 script in Library; 0 calls could not be typed.
+```
+
+(`Patch` and `Library` are made-up folders: your scripts, and the library's.)
+
+- The limits: it compares the number of arguments and the names of named arguments, **not their types**. It doesn't check your `Event` signatures against what the library sends.
+- A compiled `.pex` library keeps no default values, so a `.psc` call that passes too few arguments goes unseen there. When the folder holds both, the `.psc` file is read.
+- A script in the library replaces the official list's names for that script.
+- A call whose object's type isn't known, or whose parent script or Import couldn't be read, is listed as a `note:` and not checked.
+
+## check --forms: do the IDs my script fetches exist?
+
+`Game.GetFormFromFile` returns None, with no compile error, when its ID is wrong. `--forms` looks each constant ID up in the plugin the call names. Here `--data` is the folder that holds the plugins, usually the game's `Data` folder:
+
+```
+> sf-papyrus-ref check Forms --forms --data Data
+sf-papyrus-ref 0.3.0 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
+Forms\MyForms.psc:5: error: Game.GetFormFromFile(0x000999, "MyMod.esm") returns None: MyMod.esm has no record with that ID
+Forms\MyForms.psc:6: error: Game.GetFormFromFile(0x000802, "MyMod.esm") as ObjectReference gives None: that ID holds record type MISC, not a reference placed in the world
+It checked 1 file and found 2 errors and 0 warnings.
+It looked up 3 GetFormFromFile calls in 1 plugin; 0 calls could not be checked.
+```
+
+(`Forms` and `Data` are made-up folders with a made-up script and plugin.) It reports an error when the plugin has no record with that ID, when the plugin only changes another plugin's record, and when the result is cast to `ObjectReference` or a script that extends it and the ID isn't a placed reference. It reads plugins and never changes them.
+
+The limits:
+
+- **An ID that lands on another real record passes.** A large plugin holds millions of placed references, so a small typo often lands on one. `--json` lists each looked-up record's type (`record_type`), so you can see what you got.
+- Only an ID and plugin name that are constants in the script are looked up: a literal, a `Const` variable or property, or (in `.psc`) an `AutoReadOnly` property. An ID passed through a function's parameter, a sum, or (in `.pex`) an `AutoReadOnly` property is listed as not checked.
+- A property value set in the plugin, over the script's default, isn't seen.
+- A plugin that isn't in the folder, or a plugin it needs that isn't, is listed as not checked, not as an error.
+
 ## Use it from Claude Code (MCP)
 
 Add it once (use the folder where you unzipped it):
@@ -246,7 +325,7 @@ Add it once (use the folder where you unzipped it):
 claude mcp add sf-papyrus-ref -- python -I C:\Tools\sf-papyrus-ref\sf_papyrus_ref.py mcp --quiet
 ```
 
-The agent then has four read-only tools: `papyrus_lookup`, `papyrus_script`, `papyrus_list_flag` and `papyrus_check`. A good line for your project's `CLAUDE.md` is "Look up every Papyrus function with papyrus_lookup before using it, and run papyrus_check on scripts you change." Other MCP clients start the same command.
+The agent then has five read-only tools: `papyrus_lookup`, `papyrus_script`, `papyrus_list_flag`, `papyrus_check` (which also takes a library folder and a plugin folder) and `papyrus_callers`. A good line for your project's `CLAUDE.md` is "Look up every Papyrus function with papyrus_lookup before using it, and run papyrus_check on scripts you change." Other MCP clients start the same command.
 
 ## Commands and exit codes
 
@@ -260,12 +339,13 @@ The agent then has four read-only tools: `papyrus_lookup`, `papyrus_script`, `pa
 | `diff [--all]` | The official list against your sources | 0 done |
 | `html [--out <folder>] [--include-fragments]` | A browsable website of your Creation Kit's scripts | 0 done |
 | `compare <paths> [--all]` | `.psc` files against your Creation Kit's sources | 0 all identical, 1 some changed or not from the CK |
-| `check <paths> [--allow X] [--creations] [--strict]` | BetaOnly, DebugOnly and Latent-in-loop calls | 0 no errors (warnings are printed), 1 errors found |
+| `check <paths> [--allow X] [--creations] [--strict] [--library <folder>] [--forms --data <folder>]` | BetaOnly, DebugOnly and Latent-in-loop calls, and with the last two, library and ID errors | 0 no errors (warnings are printed), 1 errors found |
+| `callers <Name or Script.Name> \| --quest <EditorID> [--sources <path>] [--show-source]` | What calls a function or uses a quest in your own sources | 0 some, 1 none |
 | `mcp` | Read-only MCP server on stdin and stdout | 0 when the client closes it |
 
 Exit code 2 always means a problem with the input: a bad option, a file that could not be read, or no sources found.
 
-Every command takes `--json`, `--quiet` (no byline), `--verbose`, `--log <file>`, `--cache <file>`, `--no-local` and `--data <file>`. `--version` shows the version and credits.
+Every command takes `--json`, `--quiet` (no byline), `--verbose`, `--log <file>`, `--cache <file>`, `--no-local` and `--data <file>` (another name list; with `check --forms`, `--data <folder>` is the plugins' folder instead). `--version` shows the version and credits.
 
 ## Logs
 

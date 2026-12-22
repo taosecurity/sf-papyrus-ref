@@ -1,6 +1,6 @@
 # AGENTS.md: sf-papyrus-ref for AI assistants
 
-These are plain steps for an AI assistant helping someone use sf-papyrus-ref. Every command here was run once on sf-papyrus-ref 0.2.6 before release. The [README](README.md) has the full description.
+These are plain steps for an AI assistant helping someone use sf-papyrus-ref. Every command here was run once on sf-papyrus-ref 0.3.0 before release. The [README](README.md) has the full description.
 
 ## 1. What it is for
 
@@ -9,6 +9,8 @@ sf-papyrus-ref is an offline reference for Starfield's Papyrus scripting languag
 - **Use it before you write or suggest a Papyrus call.** Look the name up to confirm that it exists, see which script it is on, and see its flags.
   - A name that comes back `found: false` is not on the official list. Don't use it unless you can read the script that defines it, for example the user's own scripts or a script extender's documented source.
 - **Use `check` after you change a script.** It reports BetaOnly calls (errors), DebugOnly calls (warnings; they do nothing on Xbox and PlayStation) and Latent calls inside `While` loops.
+- **Use `check --library <folder>`** when a mod calls another author's script library, against the version the user's players will have. **Use `check --forms --data <folder>`** when a script calls `Game.GetFormFromFile`.
+- **Use `callers`** to see how the game's own scripts call a function or use a quest, instead of guessing.
 - **Don't use it** to decide whether a script compiles. The Papyrus compiler decides that. It also doesn't cover Skyrim or Fallout 4, or script extender (SFSE) functions.
 
 ## 2. Prerequisites
@@ -18,11 +20,11 @@ sf-papyrus-ref is an offline reference for Starfield's Papyrus scripting languag
 
 ## 3. Install
 
-Download `sf-papyrus-ref-0.2.6.zip` and `sf-papyrus-ref-0.2.6.zip.sha256` from https://github.com/taosecurity/sf-papyrus-ref/releases, then check the zip:
+Download `sf-papyrus-ref-0.3.0.zip` and `sf-papyrus-ref-0.3.0.zip.sha256` from https://github.com/taosecurity/sf-papyrus-ref/releases, then check the zip:
 
-    certutil -hashfile sf-papyrus-ref-0.2.6.zip SHA256
+    certutil -hashfile sf-papyrus-ref-0.3.0.zip SHA256
 
-On Linux, run `sha256sum -c sf-papyrus-ref-0.2.6.zip.sha256` instead. Unzip it (Extract All on Windows makes one folder, `sf-papyrus-ref-0.2.6`; on Linux use `unzip sf-papyrus-ref-0.2.6.zip -d sf-papyrus-ref-0.2.6`) and keep its files together; `sf_papyrus_ref.py` loads `pexread.py`, `pscread.py`, `htmlsite.py`, `data/` and `site-assets/` from its own folder.
+On Linux, run `sha256sum -c sf-papyrus-ref-0.3.0.zip.sha256` instead. Unzip it (Extract All on Windows makes one folder, `sf-papyrus-ref-0.3.0`; on Linux use `unzip sf-papyrus-ref-0.3.0.zip -d sf-papyrus-ref-0.3.0`) and keep its files together; `sf_papyrus_ref.py` loads `pexread.py`, `pscread.py`, `pluginread.py`, `htmlsite.py`, `data/` and `site-assets/` from its own folder.
 
 ## 4. Prove the install works
 
@@ -56,11 +58,30 @@ It prints `Debug.Notification  (function)`, then `Flags: DebugOnly`, and exits w
 
       python -I sf_papyrus_ref.py check tests/fixtures --allow Debug.Trace
 
-  In each of the two files, it finds `Debug.Notification` and `Debug.MessageBox` (DebugOnly; the second is in a property's Set handler), `Utility.Wait` in a loop (Latent) and `Game.Warning` (BetaOnly). It exits with code 1.
+  In `SfprFixture.psc` and `SfprFixture.pex` alike, it finds `Debug.Notification` and `Debug.MessageBox` (DebugOnly; the second is in a property's Set handler), `Utility.Wait` in a loop (Latent) and `Game.Warning` (BetaOnly). It exits with code 1.
 
 - Before a Bethesda Creations upload, check with DebugOnly as an error (the Debug logging and on-screen calls, such as `Debug.Trace`, `Debug.TraceUser` and `Debug.MessageBox`, stay warnings, so no `--allow` is needed for them):
 
       python -I sf_papyrus_ref.py check "<mod folder>" --creations --json
+
+- Find what calls a function, or uses a quest, in the user's own Creation Kit sources (file, line and function; `--sources <folder or zip>` searches something else):
+
+      python -I sf_papyrus_ref.py callers Quest.SetStage --json
+      python -I sf_papyrus_ref.py callers --quest <EditorID> --json
+
+  Don't add `--show-source` to output you'll share: the lines are the script author's text. A row marked `name only` may belong to another script.
+
+- Hold a mod's scripts against one version of a library it calls (a folder of its `.psc` or `.pex` files):
+
+      python -I sf_papyrus_ref.py check "<mod folder>" --library "<library folder>" --json
+
+  It compares argument counts and names, not types. `not_typed` lists the calls it couldn't check.
+
+- Look up the IDs a mod's scripts give to `Game.GetFormFromFile` (`--data` is the folder that holds the plugins):
+
+      python -I sf_papyrus_ref.py check "<mod folder>" --forms --data "<the game's Data folder>" --json
+
+  `forms_looked_up` gives each ID's `record_type`, and `forms_not_checked` the calls it couldn't check. An ID that lands on another real record passes.
 
 - Compare the official list with the user's sources:
 
@@ -84,22 +105,23 @@ Register it once (use the real path of the unzipped folder):
 
     claude mcp add sf-papyrus-ref -- python -I <folder>/sf_papyrus_ref.py mcp --quiet
 
-It offers four read-only tools:
+It offers five read-only tools:
 
 - `papyrus_lookup` takes `{"name"}`.
 - `papyrus_script` takes `{"script"}`.
 - `papyrus_list_flag` takes `{"flag", "script"?}`.
-- `papyrus_check` takes `{"paths", "allow"?, "creations"?}`.
+- `papyrus_check` takes `{"paths", "allow"?, "creations"?, "library"?, "forms_data"?}`. `library` is the library's folder, and `forms_data` the folder that holds the plugins.
+- `papyrus_callers` takes `{"name"?, "quest"?, "sources"?, "limit"?}`: pass `name` or `quest`. It returns at most 100 rows unless `limit` says more; `count` is the total and `left_out` the rows cut. It never returns source lines.
 
 Each returns the same JSON as the matching command with `--json`, plus `exit_code`. The server speaks MCP over stdin and stdout, one JSON-RPC message per line, and makes no network connections.
 
 ## 7. Inputs, outputs, exit codes and logs
 
-- **Inputs:** names on the command line; `.psc` and `.pex` files or folders for `check`; the Creation Kit's sources for `build-local`.
+- **Inputs:** names on the command line; `.psc` and `.pex` files or folders for `check`, and with `--library` or `--forms` a library's folder or the plugins' folder; the Creation Kit's sources (or `--sources`) for `build-local` and `callers`.
 - **Outputs:** text on stdout, or JSON with `--json`. JSON includes `author`, `license`, `url`, `version` and `wiki_revision`. A one-line byline goes to stderr unless `--quiet` is given.
 - **Exit codes:**
   - `lookup` and `script`: 0 found, 1 not found.
-  - `list`: 0 some, 1 none.
+  - `list` and `callers`: 0 some, 1 none.
   - `check`: 0 no errors (warnings are printed but do not fail), 1 errors found.
   - `compare`: 0 all identical, 1 some changed or not from the Creation Kit.
   - `html`, `build-local`, `diff` and `data`: 0 done.
@@ -114,4 +136,7 @@ Each returns the same JSON as the matching command with `--json`, plus `exit_cod
 - It never uploads anything and makes no network connections.
 - **Don't share or commit the local cache.** It is made from Bethesda's script sources.
 - The shipped list holds names, flags and wiki links only. Without `build-local` there are no signatures, and inherited calls are matched by name. Findings marked `name only` are less certain.
+- `callers --quest` matches the EditorID as a property or variable name; a quest held under another name isn't found. A name inside a string is never a call.
+- `check --library` compares argument counts and names, not types, and doesn't check events.
+- `check --forms` passes an ID that lands on another real record, and doesn't see a property value set in the plugin.
 - `check` reads scripts lightly. It is not a compiler, and calls on chained expressions (`a.b.Name()`) are matched by name only.
