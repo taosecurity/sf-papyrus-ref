@@ -232,6 +232,10 @@ class Forms(unittest.TestCase):
                 self.assertEqual(rows, child)
                 self.assertEqual({x["file"] for x in doc["findings"]}, {given[2]})
                 self.assertTrue(all(x["message"].endswith("(called through Fetch)") for x in doc["findings"]))
+        with self.subTest("a .pex keeps no defaults, so a call that leaves the ID out is not checked"):
+            rows, doc = looked(*files[".pex"][:2], files[".psc"][2])
+            self.assertEqual(rows, child[:2])
+            self.assertIn(10, [x["line"] for x in doc["forms_not_checked"]])
         with self.subTest("both kinds count once, as the source"):
             rows, doc = looked(*files[".pex"], *files[".psc"])
             self.assertEqual(rows, child)

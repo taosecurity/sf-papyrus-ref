@@ -204,7 +204,7 @@ It matches the quest's EditorID as a property or variable name. A script can hol
 (`MyMod\Scripts\Source` is a made-up folder.) Fragment scripts, where quest stage code lives, are always read.
 
 - `callers Script.Name` for a function the script inherits searches the parent's function and says so. In a mod's folder, that needs `build-local` to have run once. Each line also shows the object's own type when it differs. When the script replaces a parent's function with its own, `callers` says so: a call listed under the parent's function can run the script's own.
-- `--quest` matches the EditorID as a property or variable name, and the fragment scripts named after the quest. A quest held under another name shows only in the plugin.
+- `--quest` matches the EditorID as a property or variable name, and the fragment scripts named after the quest. A quest held under another name shows only in the plugin. Any `Something.MyQuest01` counts as a use, also when it is a struct's member of that name.
 - A call through another object (`A.B.Name()`), a function's return value or a property the parent script declares is marked `[name only]`.
 - A name inside a string, such as `CallFunction("Name")`, is never a call.
 - It prints no source lines unless you add `--show-source`. Those lines are the script author's text: keep them on your PC.
@@ -320,7 +320,7 @@ It looked up 3 GetFormFromFile calls in 1 plugin; 0 calls could not be checked.
 
 An ID or plugin name that a function of your script takes as a parameter is looked up at each call of that function, when the function doesn't change the parameter and the script has only one function of that name.
 
-The calls are those in the same script, and those made without an object (or through `Self.`) in a checked script that extends it and has no function of that name of its own. Every script in the line of parents between the two must be among the ones being checked. This follows one level only. A parameter that a call leaves out takes its default, when that is a literal; after an argument given by name, no default is filled in. The function's own line is still listed as not checked, because another script can call it too.
+The calls are those in the same script, and those made without an object (or through `Self.`) in a checked script that extends it and has no function of that name of its own. Every script in the line of parents between the two must be among the ones being checked. This follows one level only. A parameter that a call leaves out takes its default, when that is a literal; after an argument given by name, no default is filled in. A `.pex` keeps no defaults, so when a `.psc` calls a function that was read from a `.pex`, a call that leaves the ID or the plugin name out is listed as not checked. The function's own line is still listed as not checked, because another script can call it too.
 
 When such a function tests anything before the lookup (with `If`, `While`, `&&` or `||`), or has more than one lookup, a wrong ID is a `note:`, not an error: the function may not make that lookup at that call. The note says what would be wrong.
 

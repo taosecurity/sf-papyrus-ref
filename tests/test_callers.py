@@ -191,6 +191,11 @@ class Callers(unittest.TestCase):
             self.assertEqual([(r["line"], r["use"]) for r in self.rows("--quest", "SfprQuest01", sources=folder)[1]["results"]],
                              [(7, "declaration only")])
 
+    def test_a_use_of_a_struct_member_is_listed(self):  # README, callers: any Something.MyQuest01 is a use
+        self.assertEqual(ref_mod.pscread.read_uses(
+            "Scriptname SfprUser\nStruct SfprPair\n  Int MQ1\nEndStruct\nFunction Go(SfprPair akPair)\n"
+            "  akPair.MQ1 = 3\nEndFunction\n", "MQ1"), [(6, "Go", "")])
+
     def test_a_struct_is_not_a_function_of_its_name(self):
         with tempfile.TemporaryDirectory() as folder:
             for name, text in (("SfprBase", "Function Data(int a)\nEndFunction\n"),
