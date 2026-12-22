@@ -2,6 +2,12 @@
 
 Backfilled on 2026-12-04 from our review notes; each review ran on the date in its heading.
 
+## Release review of 0.4.0 (2026-12-22)
+
+- `/code-review high` ran three rounds on the changes since v0.3.0, and every finding was counted, also small ones and ones older than the changes. Round 1 (v0.3.0..e2c8428) had 10 findings, 3 of them blocking: false errors from `check --forms` through a function that may not make its lookup, and two places where the docs promised more than the check does. They were fixed in be76a2e and ee767f8. Round 2 (v0.3.0..ee767f8) had 8 findings, 1 of them blocking: one more false error of the same kind. 8df0b7a fixed it with one simpler rule: when the function tests anything before its lookup, a wrong ID is a note. The fixes of the false errors have tests that fail without them. Round 3 (v0.3.0..8df0b7a) had 8 findings and 0 blocking.
+- `/security-review` ran one round on v0.3.0..8df0b7a and found 0 problems. Plugin names, also those passed through a function, are only looked up in the folder's own listing, and names given to `CastAs` open no file. A zip is read in memory and never unpacked, and one that can't be read is always an error. The new checks write no files, and `papyrus_callers` still never returns source lines.
+- Not fixed, because they are rare or only leave something out: `lookup`, `script`, `html` and `diff` can mix up a struct and a function of the same name in one script, `callers --quest` lists a struct member that has the quest's name, `callers --show-source` can print the rest of a block comment that starts after a call, and `check --forms` doesn't follow a call through a variable of the script's own type.
+
 ## Release review of 0.3.0 (2026-12-22)
 
 - `/code-review high` ran five rounds on the changes since v0.2.6. Rounds 1 to 4 (v0.2.6..15cb5ef, ..4d54ec7, ..0009b6a and ..af09e9f) found 8, 6, 3 and 3 blocking problems, all in `check --library`, `check --forms`, `callers` and the call reader they share. They were fixed in 4d54ec7, 0009b6a, af09e9f and 11c774c, with tests that fail without the fixes. Most were calls that were matched to the wrong script, missed, or passed over without a word. Round 5 (v0.2.6..11c774c) found 0 blocking problems.
