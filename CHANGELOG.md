@@ -11,6 +11,7 @@
 - **A zip that can't be read, because it has a password or its data is damaged, ends `callers`, `build-local`, `html` and `compare` with an error and exit code 2.** 0.3.0 ends with a Python traceback.
 - **`check --library`: a missing function called without an object names every library script it may have come from.** With several `Import` lines, 0.3.0 names the first imported script, and `--allow` with the right script doesn't silence the error. Now the error reads `LibA.Go or LibB.Go`, and `--allow` with either one silences it.
 - **`check --library`: the error for a missing argument names the parameter.** 0.3.0 could say that a call "is called with 1 argument(s); the library's version takes 1 to 2" when the one argument was for the other parameter.
+- **`check --library`: a library file that isn't used is named.** When the folder holds two copies of a script, such as two versions side by side, or a `.psc` file whose script name can't be read, a note says which file was left out and which copy was used (`library_not_used` in `--json`). 0.3.0 leaves it out without a word.
 
 ## 0.3.0 (2026-12-22)
 

@@ -862,10 +862,11 @@ def script_files(path):
 
 
 def read_library(*paths):
-    """(scripts, errors) for the .psc and .pex files below a library's folder, or in the paths to check. A script
-    found both ways is read from its .psc file, which says which parameters have a default."""
+    """(scripts, errors, not_used) for the .psc and .pex files below a library's folder, or in the paths to check. A
+    script found both ways is read from its .psc file, which says which parameters have a default. not_used lists the
+    other files that gave nothing: a second copy of a script, or a file without a script name."""
     files = [f for p in paths for f in script_files(p) if f.lower().endswith((".psc", ".pex"))]
-    scripts, errors = {}, []
+    scripts, errors, not_used, source = {}, [], [], {}
     for f in sorted(files, key=lambda x: x.lower().endswith(".pex")):
         try:
             with open(f, "rb") as fh:
@@ -879,11 +880,16 @@ def read_library(*paths):
             continue
         for d in found:
             key = d["name"].lower()
-            if key and key not in scripts:
-                scripts[key] = d
+            if not key:
+                not_used.append({"file": f, "reason": "no script name could be read from it"})
+            elif key not in scripts:
+                scripts[key], source[key] = d, f
+            elif d.get("compiled") == scripts[key].get("compiled"):
+                not_used.append({"file": f, "reason": f"{source[key]} has the script {scripts[key]['name']} too, and "
+                                                      "that copy was used"})
             else:
-                log.debug("Declarations: skipped %s (no script name, or already read)", f)
-    return scripts, errors
+                log.debug("Declarations: skipped %s (its source was read)", f)
+    return scripts, errors, not_used
 
 
 def params_of(member):
@@ -1303,7 +1309,7 @@ class Checker:
 
 def cmd_check(ref, a):
     allow = [x for item in (a.allow or []) for x in item.split(",")]
-    library, plugins, errors = None, None, []
+    library, plugins, errors, not_used = None, None, [], []
     if getattr(a, "forms", False):
         if not os.path.isdir(a.plugins):
             print(one_line("Error: --forms needs --data <folder>: the folder that holds the plugins, such as the "
@@ -1324,9 +1330,9 @@ def cmd_check(ref, a):
             print(one_line(f"Error: --library {folder} is not a folder. Pass the folder that holds the library's "
                            ".psc or .pex files."), file=sys.stderr)
             return 2
-        library, errors = read_library(folder)
+        library, errors, not_used = read_library(folder)
         if not library:
-            for e in errors:
+            for e in errors + [f"{x['file']}: {x['reason']}" for x in not_used]:
                 print(one_line(f"Error: {e}"), file=sys.stderr)
             print(one_line(f"Error: no readable .psc or .pex script in {folder}. Pass the folder that holds the "
                            "library's scripts."), file=sys.stderr)
@@ -1350,6 +1356,7 @@ def cmd_check(ref, a):
         errors += e
     if a.json:
         extra = {} if library is None else {"library": os.path.abspath(folder), "library_scripts": len(library),
+                                            "library_not_used": not_used,
                                             "library_calls": ch.library_calls, "not_typed": ch.untyped,
                                             "not_in_library": sorted(ch.not_in_library)}
         if plugins is not None:
@@ -1365,6 +1372,8 @@ def cmd_check(ref, a):
             has = f" (the library's {', '.join(x['library_scripts'])} has one)" if x["library_scripts"] else ""
             print(one_line(f"{x['file']}:{x['line']}: note: {x['call']}() was not checked against the library: "
                            f"{x['reason']}{has}"))
+        for x in not_used:
+            print(one_line(f"{x['file']}: note: this library file was not used: {x['reason']}"))
         for x in ch.forms_skipped:
             print(one_line(f"{x['file']}:{x['line']}: note: this GetFormFromFile call was not checked: {x['reason']}"))
         for e in errors:

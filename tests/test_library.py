@@ -278,6 +278,30 @@ class Library(unittest.TestCase):
             "SfprMore.Two is called with 4 argument(s); the library's version takes 2 to 3",
             "SfprMore.Two is called with 1 argument(s), and none for b; the library's version takes 2 to 3"])
 
+    def test_a_library_file_that_is_not_used_is_named(self):
+        """Two versions in one folder: the check holds calls against one of them, and says which."""
+        one, two = os.path.join(self.lib, "v1"), os.path.join(self.lib, "v2")
+        write(one, {"SfprTwice.psc": "Scriptname SfprTwice\nFunction Old() global\nEndFunction\n"})
+        write(two, {"SfprTwice.psc": "Scriptname sfprtwice\nFunction New() global\nEndFunction\n",
+                    "SfprNoName.psc": "Function Lost() global\nEndFunction\n"})
+        write(self.user, {"SfprUser.psc": "Scriptname SfprUser\nFunction Go()\n  SfprTwice.New()\nEndFunction\n"})
+        used, second = os.path.join(one, "SfprTwice.psc"), os.path.join(two, "SfprTwice.psc")
+        nameless = os.path.join(two, "SfprNoName.psc")
+        code, doc, rows = self.found()
+        self.assertEqual((code, rows), (1, [(3, "library-missing", "SfprTwice.New")]))
+        self.assertEqual(doc["library_not_used"], [
+            {"file": nameless, "reason": "no script name could be read from it"},
+            {"file": second, "reason": f"{used} has the script SfprTwice too, and that copy was used"}])
+        _, out, _ = run(self.user, "--library", self.lib)
+        self.assertIn(f"{second}: note: this library file was not used: {used} has the script SfprTwice too", out)
+        self.assertIn(f"{nameless}: note: this library file was not used: no script name could be read from it", out)
+
+    def test_a_library_with_no_script_name_says_which_file(self):
+        write(os.path.join(self.tmp.name, "nameless"), {"SfprNoName.psc": "Function Lost() global\nEndFunction\n"})
+        code, _, err = run(self.user, "--library", os.path.join(self.tmp.name, "nameless"))
+        self.assertEqual(code, 2)
+        self.assertIn("SfprNoName.psc: no script name could be read from it", err)
+
     def test_no_scripts_in_library(self):
         empty = os.path.join(self.tmp.name, "empty")
         os.makedirs(empty)
@@ -285,6 +309,13 @@ class Library(unittest.TestCase):
             code, _, err = run(self.user, "--library", folder)
             self.assertEqual(code, 2)
             self.assertIn("Error:", err)
+
+    def test_a_compiled_script_beside_its_source_is_no_second_copy(self):
+        lib = os.path.join(self.tmp.name, "both")
+        os.makedirs(lib)
+        for name in ("SfprOwnUtil.pex", "SfprOwnUtil.psc"):
+            shutil.copy(os.path.join(ROOT, "tests", "fixtures", name), lib)
+        self.assertEqual(json.loads(run(self.user, "--library", lib, "--json")[1])["library_not_used"], [])
 
     def test_compiled_library(self):
         lib, user = os.path.join(self.tmp.name, "pexlib"), os.path.join(self.tmp.name, "pexuser")
