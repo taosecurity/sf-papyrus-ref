@@ -136,6 +136,29 @@ class Callers(unittest.TestCase):
                 self.assertEqual([r[3] for r in self.where("SetReady", sources=folder) if r[0] == "SfprPairs"],
                                  ["SfprRoles.SetReady"])
 
+    def test_a_struct_without_an_end_is_said(self):
+        """callers can miss calls then, so it ends with 2; build-local and html warn and go on."""
+        with tempfile.TemporaryDirectory() as folder:
+            src = os.path.join(folder, "src")
+            os.makedirs(src)
+            for name, text in (("SfprGood", "Function Go()\n  Spin()\nEndFunction\n"),
+                               ("SfprBad", "Struct SfprPair\n  Int Size\nFunction Go()\n  Spin()\nEndFunction\n")):
+                with open(os.path.join(src, name + ".psc"), "w", encoding="utf-8") as f:
+                    f.write(f"Scriptname {name}\n{text}")
+            want = "SfprBad.psc:2: Struct SfprPair has no EndStruct"
+            code, out, err = run("Spin", "--sources", src, "--no-local")
+            self.assertEqual(code, 2)
+            self.assertIn("SfprGood.psc:3: Go calls Spin", out)
+            self.assertIn("Error: " + want, err)
+            code, out, _ = run("Spin", "--sources", src, "--no-local", "--json")
+            self.assertEqual((code, len(json.loads(out)["errors"])), (2, 1))
+            for argv in (("build-local", "--cache", os.path.join(folder, "local.json")),
+                         ("html", "--out", os.path.join(folder, "site"))):
+                err = io.StringIO()
+                with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(err):
+                    self.assertEqual(ref_mod.main([*argv, "--sources", src, "--quiet"]), 0)
+                self.assertEqual(err.getvalue().count(want), 1, argv)
+
     def test_a_struct_is_not_a_function_of_its_name(self):
         with tempfile.TemporaryDirectory() as folder:
             for name, text in (("SfprBase", "Function Data(int a)\nEndFunction\n"),

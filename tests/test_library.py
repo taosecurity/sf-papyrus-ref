@@ -153,6 +153,31 @@ class Library(unittest.TestCase):
         self.assertEqual(self.found()[2], [(8, "library-params", "SfprThing.Spin"),
                                            (9, "library-missing", "SfprThing.Gone")])
 
+    def test_a_struct_without_an_end_is_an_error(self):
+        """Such a script doesn't compile, and what comes after the Struct line can't be read as the compiler would."""
+        go = "Function Go()\n  SfprLib.Gone()\nEndFunction\n"
+        good = "Struct SfprGood\n  Int Size\nEndStruct\n"
+        path = os.path.join(self.user, "SfprUser.psc")
+        for name, rest in (("a function next", go), ("a property next", "Int Property Size Auto\n" + go),
+                           ("a good struct next", good + go), ("nothing next", ""), ("a good one at the end", go + good)):
+            for extra in ([], ["--library", self.lib]):
+                with self.subTest(name, library=bool(extra)):
+                    write(self.user, {"SfprUser.psc": "Scriptname SfprUser extends Quest\n" + good +
+                                                      "Struct SfprPair\n  Quest Helper\n" + rest})
+                    code, out, err = run(self.user, *extra)
+                    self.assertEqual(code, 2)
+                    self.assertIn(f"Error: {path}:5: Struct SfprPair has no EndStruct", err)
+                    self.assertIn("1 file could not be read.", out)
+                    self.assertEqual(len(json.loads(run(self.user, "--json", *extra)[1])["errors"]), 1)
+
+    def test_a_library_script_with_a_struct_without_an_end_is_an_error(self):
+        write(self.lib, {"SfprThing.psc": "Scriptname SfprThing\nStruct SfprPair\n  Quest Helper\n"
+                                          "Function Spin(float speed)\nEndFunction\n"})
+        code, doc, rows = self.found()
+        self.assertEqual((code, len(doc["errors"])), (2, 1))
+        self.assertIn("SfprThing.psc:2: Struct SfprPair has no EndStruct", doc["errors"][0])
+        self.assertNotIn("SfprThing.Spin", [r[2] for r in rows])
+
     def test_a_struct_is_not_a_function_of_its_name(self):
         """A struct and a function can share a name, in the library's script or in the one being checked."""
         struct, function = "Struct Data\n  Int Size\nEndStruct\n", "Function Data(int a)\nEndFunction\n"

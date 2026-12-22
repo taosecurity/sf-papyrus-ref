@@ -131,6 +131,9 @@ def read_script(pscread, rel, text):
 def collect(pscread, sources, log):
     scripts = {}
     for rel, text in sources:
+        why = pscread.unclosed_struct(text)
+        if why:
+            log.warning("%s:%s", rel, why)
         s = read_script(pscread, rel, text)
         if not s:
             log.debug("Skipped %s: no Scriptname line", rel)

@@ -200,10 +200,14 @@ def iter_sources(path, include_fragments=False):
                     yield rel, fh.read()
 
 
-def read_scripts(sources):
-    """{lowercase script name: its declarations and file} for (relative name, text) pairs."""
+def read_scripts(sources, broken):
+    """{lowercase script name: its declarations and file} for (relative name, text) pairs. broken gets a line for each
+    script that could be read in part only."""
     scripts = {}
     for rel, text in sources:
+        why = pscread.unclosed_struct(text)
+        if why:
+            broken.append(f"{rel}:{why}")
         d = pscread.read_declarations(text)
         if not d["name"]:
             log.debug("Skipped %s: no Scriptname line", rel)
@@ -218,7 +222,10 @@ def read_scripts(sources):
 
 
 def build_cache(path, include_fragments=False):
-    scripts = read_scripts(iter_sources(path, include_fragments))
+    broken = []
+    scripts = read_scripts(iter_sources(path, include_fragments), broken)
+    for x in broken:
+        log.warning("%s", x)
     return {"format": 1, "kind": "sf-papyrus-ref local cache",
             "note": "Read from your own Creation Kit script sources. Keep it on this machine; do not share it.",
             "sources": os.path.abspath(path), "built": datetime.datetime.now().isoformat(timespec="seconds"),
@@ -880,7 +887,12 @@ def read_library(*paths):
             if f.lower().endswith(".pex"):
                 found = pex_declarations(data, f)
             else:
-                found = [pscread.read_declarations(data.decode("utf-8-sig", "replace"))]
+                text = data.decode("utf-8-sig", "replace")
+                why = pscread.unclosed_struct(text)
+                if why:
+                    errors.append(f"{f}:{why}")
+                    continue
+                found = [pscread.read_declarations(text)]
         except (OSError, pexread.PexError) as e:
             errors.append(str(e) if isinstance(e, pexread.PexError) else f"{f}: {e.strerror or e}")
             continue
@@ -1306,7 +1318,12 @@ class Checker:
                         findings += self.check_pex(f, fh.read())
                 elif f.lower().endswith(".psc"):
                     with open(f, encoding="utf-8-sig", errors="replace") as fh:
-                        findings += self.check_psc(f, fh.read())
+                        text = fh.read()
+                    why = pscread.unclosed_struct(text)
+                    if why:
+                        errors.append(f"{f}:{why}")
+                    else:
+                        findings += self.check_psc(f, text)
                 else:
                     errors.append(f"{f}: not a .psc or .pex file")
             except (OSError, pexread.PexError) as e:
@@ -1500,13 +1517,13 @@ def cmd_callers(ref, a):
         print(f"Error: no .psc scripts in {path}. Pass the folder that holds the scripts, or ContentResources.zip.",
               file=sys.stderr)
         return 2
-    declarer, note = "", ""
+    declarer, note, broken = "", "", []
     if a.quest is not None:
         rows = find_quest_uses(texts, name)
     else:
         # The sources searched come first; the build-local cache only fills in parents a mod's folder lacks.
         local = Local(None, use=False)
-        local.scripts = {**a.local.scripts, **read_scripts(texts)}
+        local.scripts = {**a.local.scripts, **read_scripts(texts, broken)}
         ch = Checker(ref, local)
         if script:
             chain = ch.chain_of(script)
@@ -1556,8 +1573,8 @@ def cmd_callers(ref, a):
     if a.json:
         out_json({**meta(ref), "query": query.strip(), "kind": "quest" if a.quest is not None else "function",
                   "sources": os.path.abspath(path), "scripts_read": len(texts), "count": len(rows),
-                  "scripts_found": n_scripts, "name_only": by_name, "note": note, "results": rows})
-        return 0 if rows else 1
+                  "scripts_found": n_scripts, "name_only": by_name, "note": note, "results": rows, "errors": broken})
+        return 2 if broken else 0 if rows else 1
     if note:
         print(one_line(note))
     for r in rows:
@@ -1582,7 +1599,9 @@ def cmd_callers(ref, a):
     if a.quest is not None:
         print("It matches the quest's EditorID as a property or variable name. A script can hold the quest under "
               "another name, which only the plugin shows.")
-    return 0 if rows else 1
+    for x in broken:
+        print(one_line(f"Error: {x}"), file=sys.stderr)
+    return 2 if broken else 0 if rows else 1
 
 
 # ------------------------------------------------------------------ MCP server (stdio, read-only)

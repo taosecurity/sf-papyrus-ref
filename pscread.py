@@ -127,6 +127,22 @@ def split_args(s):
     return [] if parts == [""] else parts
 
 
+def unclosed_struct(text):
+    """What is wrong when a Struct has no EndStruct, starting with its line number, or "". The compiler refuses such a
+    script, and the readers below take the lines after it for the struct's members."""
+    opened = None
+    for num, line in clean(text) if "struct" in text.lower() else ():
+        m = STRUCT_RE.match(line)
+        if opened and (m or DECL_RE.match(line) or PROP_RE.match(line)):
+            break
+        if m:
+            opened = num, m.group("name")
+        elif re.match(r"(?i)\s*endstruct\b", line):
+            opened = None
+    return (f"{opened[0]}: Struct {opened[1]} has no EndStruct, so what comes after it can't be read. Add the EndStruct "
+            "line.") if opened else ""
+
+
 def read_declarations(text):
     """{'name', 'extends', 'flags', 'members': [{'name', 'kind', 'sig', 'flags'}]} for one script's source.
     Members inside a State block are kept only when the empty state lacks them (Papyrus states override)."""
