@@ -1466,6 +1466,7 @@ def cmd_callers(ref, a):
 
 # ------------------------------------------------------------------ MCP server (stdio, read-only)
 
+MCP_CALLERS_LIMIT = 100
 MCP_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 MCP_TOOLS = [
     {"name": "papyrus_lookup",
@@ -1485,12 +1486,27 @@ MCP_TOOLS = [
     {"name": "papyrus_check",
      "description": "Check .psc or .pex files (or folders) for BetaOnly calls (errors), DebugOnly calls "
                     "(warnings; errors when creations=true, for console players, except Debug.Trace, Debug.Notification and Debug.MessageBox) and Latent calls inside loops. "
-                    "Read-only.",
+                    "With library, also report calls that don't fit that version of another author's script "
+                    "library. With forms_data, also look up the constant IDs given to Game.GetFormFromFile in the "
+                    "plugins they name. Read-only.",
      "inputSchema": {"type": "object", "properties": {
          "paths": {"type": "array", "items": {"type": "string"}, "minItems": 1},
          "allow": {"type": "array", "items": {"type": "string"},
                    "description": "Script.Name calls never reported, for example Debug.Trace"},
-         "creations": {"type": "boolean"}}, "required": ["paths"]}},
+         "creations": {"type": "boolean"},
+         "library": {"type": "string", "description": "Folder of the library's .psc or .pex files"},
+         "forms_data": {"type": "string", "description": "Folder that holds the plugins (the game's Data folder)"}},
+         "required": ["paths"]}},
+    {"name": "papyrus_callers",
+     "description": "Find what calls a function (name: Name or Script.Name), or uses a quest (quest: its EditorID), "
+                    "in the user's own Creation Kit script sources. Pass name or quest, not both. Returns file, line "
+                    "and function for each result, never the source line. count is the total; left_out says how many "
+                    "rows the limit cut.",
+     "inputSchema": {"type": "object", "properties": {
+         "name": {"type": "string"}, "quest": {"type": "string"},
+         "sources": {"type": "string", "description": "A folder of .psc files or ContentResources.zip (default: found)"},
+         "limit": {"type": "integer", "minimum": 1,
+                   "description": f"Most results returned (default {MCP_CALLERS_LIMIT})"}}}},
 ]
 
 
@@ -1518,6 +1534,17 @@ def mcp_call(ref, base, name, args):
             return {"error": "allow must be a list of Script.Name strings"}, True
         ns.paths, ns.allow = [str(p) for p in paths], [str(x) for x in allow]
         ns.creations, ns.strict, fn = bool(args.get("creations")), False, cmd_check
+        library, plugins = args.get("library"), args.get("forms_data")
+        ns.library = None if library is None else str(library)
+        ns.forms, ns.plugins = plugins is not None, None if plugins is None else str(plugins)
+    elif name == "papyrus_callers":
+        limit = args.get("limit")
+        limit = MCP_CALLERS_LIMIT if limit is None else limit
+        if type(limit) is not int or limit < 1:
+            return {"error": "limit must be a whole number, 1 or more"}, True
+        for key in ("name", "quest", "sources"):
+            setattr(ns, key, None if args.get(key) is None else str(args[key]))
+        ns.show_source, fn = False, cmd_callers
     else:
         return {"error": f"unknown tool {name}"}, True
     buf, err = io.StringIO(), io.StringIO()
@@ -1532,6 +1559,9 @@ def mcp_call(ref, base, name, args):
         result = json.loads(text) if text else {}
     except ValueError:
         result = {"output": text}
+    if name == "papyrus_callers" and "results" in result:
+        result["left_out"] = max(len(result["results"]) - limit, 0)
+        del result["results"][limit:]
     if err.getvalue().strip():
         result["messages"] = err.getvalue().strip().splitlines()
     result["exit_code"] = code
