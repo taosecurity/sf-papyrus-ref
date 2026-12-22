@@ -375,6 +375,21 @@ class Forms(unittest.TestCase):
                                   (12, "form-wrong-type", "quest")])
                 self.assertEqual((len(doc["forms_looked_up"]), doc["forms_not_checked"]), (8, []))
 
+    def test_a_cast_of_what_a_wrapper_returns(self):
+        """It is judged after the wrapper's own cast, when the wrapper's one Return is the lookup."""
+        for ext in (".psc", ".pex"):
+            with self.subTest(ext):
+                given = [os.path.join(FIXTURES, n + ext) for n in ("SfprReturn", "SfprReturnChild")]
+                _, out, _ = run(*given, "--forms", "--data", self.data, "--json")
+                doc = json.loads(out)
+                self.assertEqual(sorted((os.path.basename(x["file"]).split(".")[0], x["line"], x["rule"],
+                                         x["message"].split(") as ")[1].split()[0].lower()) for x in doc["findings"]),
+                                 [("SfprReturn", 29, "form-wrong-type", "quest"),
+                                  ("SfprReturn", 31, "form-wrong-type", "quest"),
+                                  ("SfprReturn", 32, "form-wrong-type", "quest"),
+                                  ("SfprReturn", 33, "form-not-placed", "objectreference"),
+                                  ("SfprReturnChild", 5, "form-wrong-type", "quest")])
+
     def test_a_cast_that_is_not_known_among_others(self):
         """A later cast the record can't be still gives None; otherwise the call is listed as not checked."""
         path = self.script(*(f'  x = (Game.GetFormFromFile({i}, "SfprFull.esm") as WordOfPower) as Quest'

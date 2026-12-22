@@ -285,7 +285,8 @@ def read_calls(text):
     ('static'|'var'|'cast'|'self'|'parent'|'unknown', text), 'loop': bool, 'types': {variable -> type} in scope,
     'casts': the types its result is cast to on the spot, in order, 'params': {lowercase name: position} of the parameters that
     the function it is in never changes (none for a function that the script has twice, as in a state), 'asked': whether
-    the function tests anything before it, with If, While, && or ||}."""
+    the function tests anything before it, with If, While, && or ||, 'returned': whether the function's one Return
+    statement is this call itself, with or without casts}."""
     info = {"name": "", "extends": "", "own": set(), "imports": [], "calls": [], "defaults": {}}
     script_vars, fn_vars = {}, {}
     depth = 0
@@ -327,6 +328,7 @@ def read_calls(text):
     in_fn, fn_name = False, ""
     fn_params, params_of = {}, {}
     asked = False
+    returns = {}  # lowercase function name: how many Return statements it has
     here = after = 0  # the strings on this line are strings[here:after]
     for num, line in lines:
         here, after = after, after + line.count('""')
@@ -367,6 +369,8 @@ def read_calls(text):
             (fn_vars if in_fn else script_vars)[m.group("name").lower()] = m.group("type")
         if not in_fn:
             continue
+        if re.match(r"return\b", low):
+            returns[fn_name.lower()] = returns.get(fn_name.lower(), 0) + 1
         m = re.match(rf"\s*({IDENT})\s*[-+*/%]?=(?!=)", low)
         if m:
             fn_params.pop(m.group(1), None)
@@ -413,10 +417,13 @@ def read_calls(text):
             info["calls"].append({"line": num, "function": fn_name, "name": name, "target": target, "loop": depth > 0,
                                   "types": {**script_vars, **fn_vars}, "args": args,
                                   "casts": casts, "params": fn_params,
+                                  "returned": before.strip().lower() == "return" and not after_call.strip(),
                                   "asked": asked or bool(re.search(r"&&|\|\|", line[:cm.start()]))})
         asked = asked or bool(re.match(r"(?:if|while)\b", low) or re.search(r"&&|\|\|", line))
         if re.match(r"(?i)^endwhile\b", low):
             depth = max(0, depth - 1)
+    for c in info["calls"]:
+        c["returned"] = c["returned"] and returns.get(c["function"].lower()) == 1
     return info
 
 

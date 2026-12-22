@@ -988,6 +988,17 @@ Passed = collections.namedtuple("Passed", "at")
 BUILT_IN_TYPES = {"bool", "int", "float", "string", "var"}
 
 
+def casts_after(code, i, types):
+    """(types, value): what the result of the call at code[i] is cast to on the spot, in order, and what holds it then."""
+    casts, value = [], code[i][1][2]
+    for op, operands in code[i + 1:]:  # each cast of the result, then of that
+        if op != "cast" or operands[1] != value:
+            break
+        value = operands[0]
+        casts.append(types.get(value[1].lower(), ""))
+    return casts, value
+
+
 class Checker:
     def __init__(self, ref, local, allow=(), creations=False, strict=False, library=None, forms=False, checked=None):
         # GetFormFromFile calls for --forms: the ones to look up, and the ones with a value only the game knows
@@ -1210,24 +1221,27 @@ class Checker:
         self.form_scripts = []
 
     def form_calls_of(self, where, gets, calls, own, defaults):
-        """Note the Game.GetFormFromFile calls of one script. gets: [(line, function, [ID, plugin name], casts, asked)], and
-        calls: {lowercase name of an own function: [(file, line, [arguments], whether one is given by name)]}. An argument
+        """Note the Game.GetFormFromFile calls of one script. gets: [(line, function, [ID, plugin name], casts, asked,
+        returned)], and calls: {lowercase name of an own function: [(file, line, [arguments], whether one is given by name,
+        casts of the result)]}. When returned says that the function's one Return is the lookup, a call's casts are judged
+        after the lookup's own. An argument
         is its constant, None or Passed. When a function passes its parameter on, the calls of that function are looked up
         instead, one level deep. A parameter that a call leaves out takes its default, from defaults: {function: [each
         parameter's]}. After an argument given by name, which ones are left out isn't worked out. asked says that the
         function tests something first. Then, or when it makes several lookups, a wrong ID is a note."""
-        for line, fn, values, casts, asked in gets:
+        for line, fn, values, casts, asked, returned in gets:
             passed = [w for w, v in zip(("ID", "plugin name"), values) if isinstance(v, Passed)]
             given = []
-            for file, at, args, named in calls.get(fn.lower(), []) if passed else []:
+            for file, at, args, named, then in calls.get(fn.lower(), []) if passed else []:
                 args = args + ([] if named else defaults.get(fn.lower(), [])[len(args):])
-                given.append((file, at, [args[v.at] if isinstance(v, Passed) and v.at < len(args) else v for v in values]))
-            if not any(isinstance(form_id, int) and isinstance(plugin, str) for *_, (form_id, plugin) in given):
+                given.append((file, at, [args[v.at] if isinstance(v, Passed) and v.at < len(args) else v for v in values],
+                              then))
+            if not any(isinstance(form_id, int) and isinstance(plugin, str) for _, _, (form_id, plugin), _ in given):
                 self.form_call(where, line, *values, casts, own)
                 continue
             sure = not asked and sum(g[1].lower() == fn.lower() for g in gets) == 1
-            for file, at, given_values in given:
-                self.form_call(file, at, *given_values, casts, own, fn, sure)
+            for file, at, given_values, then in given:
+                self.form_call(file, at, *given_values, casts + (then if returned and sure else []), own, fn, sure)
             form_id, plugin = (None if isinstance(v, Passed) else v for v in values)
             what = "ID and plugin name are parameters" if len(passed) > 1 else f"{passed[0]} is a parameter"
             self.forms_skipped.append({"file": where, "line": line, "form_id": form_id, "plugin": plugin, "reason":
@@ -1359,15 +1373,16 @@ class Checker:
                 values = [Passed(c["params"][x.lower()]) if x.lower() in c["params"]
                           else constants.get(x.lower(), pscread.literal(x)) for x in c["args"]]
                 named = any(re.match(rf"{pscread.IDENT}\s*=(?!=)", x) for x in c["args"])
+                site = (c["line"], values, named, c["casts"])
                 if c["name"].lower() in info["own"]:
                     if c["target"] == ("self", "") or c["target"][0] == "var" and c["target"][1].lower() == own[0].lower():
-                        own_calls.setdefault(c["name"].lower(), []).append((c["line"], values, named))
+                        own_calls.setdefault(c["name"].lower(), []).append(site)
                 elif c["target"] == ("self", ""):
-                    outside.setdefault(c["name"].lower(), []).append((c["line"], values, named))
+                    outside.setdefault(c["name"].lower(), []).append(site)
                 imported = c["target"] == ("self", "") and "game" in {s.lower() for s in info["imports"]}
                 on_game = c["target"][0] == "var" and c["target"][1].lower() == "game"
                 if c["name"].lower() == "getformfromfile" and (on_game or imported) and len(c["args"]) == 2:
-                    gets.append((c["line"], c["function"], values, c["casts"], c["asked"]))
+                    gets.append((c["line"], c["function"], values, c["casts"], c["asked"], c["returned"]))
                 if c["name"].lower() == "castas" and "castas" not in info["own"] and len(values) == 1:
                     self.cast_as_call(path, c["line"], values[0])
             self.form_scripts.append({"where": path, "own": own, "compiled": False, "names": info["own"], "gets": gets,
@@ -1407,6 +1422,7 @@ class Checker:
                 twice = sum(f["name"].lower() == fn["name"].lower() for f in obj["functions"]) > 1
                 kept = {} if twice else {n.lower(): at for at, (n, _) in enumerate(fn["params"]) if n.lower() not in written}
                 asked = next((i for i, (op, _) in enumerate(fn["code"]) if op in ("jmpt", "jmpf")), len(fn["code"]))
+                returns = sum(op == "return" for op, _ in fn["code"])
                 loops = []
                 for i, (op, args) in enumerate(fn["code"]):
                     off = args[0][1] if op == "jmp" else args[1][1] if op in ("jmpt", "jmpf") else None
@@ -1421,9 +1437,11 @@ class Checker:
                     where_line = line or f"{fn['name']}#{i}"
                     values = [v if k != "ident" else Passed(kept[v.lower()]) if v.lower() in kept
                               else obj["constants"].get(v.lower(), (k, None))[1] for k, v in args[3:]] if self.forms else []
+                    then = casts_after(fn["code"], i, types) if self.forms and op != "callparent" else ([], None)
+                    site = (where_line, values, False, then[0])
                     if op == "callstatic":
                         if args[0][1].lower() == own[0].lower() and args[1][1].lower() in own_fns:
-                            own_calls.setdefault(args[1][1].lower(), []).append((where_line, values, False))
+                            own_calls.setdefault(args[1][1].lower(), []).append(site)
                             continue  # the script's own global function
                         name, on = args[1][1], args[0][1]
                     elif op == "callparent":
@@ -1432,21 +1450,18 @@ class Checker:
                         name, target = args[0][1], args[1]
                         if target[0] == "ident" and target[1].lower() == "self":
                             if name.lower() in own_fns:
-                                own_calls.setdefault(name.lower(), []).append((where_line, values, False))
+                                own_calls.setdefault(name.lower(), []).append(site)
                                 continue
                             on = own[0]
-                            outside.setdefault(name.lower(), []).append((where_line, values, False))
+                            outside.setdefault(name.lower(), []).append(site)
                         else:
                             on = types.get(target[1].lower(), "") if target[0] == "ident" else ""
                     if (self.forms and op == "callstatic" and len(args) == 5
                             and (args[0][1].lower(), name.lower()) == ("game", "getformfromfile")):
-                        casts, value = [], args[2]
-                        for after, operands in fn["code"][i + 1:]:  # each cast of the result, then of that
-                            if after != "cast" or operands[1] != value:
-                                break
-                            value = operands[0]
-                            casts.append(types.get(value[1].lower(), ""))
-                        gets.append((where_line, fn["name"], values, casts, i > asked))
+                        casts, value = then
+                        # Directly: Return None casts None into a temp, at times this one, and returns that.
+                        direct = fn["code"][i + 1 + len(casts):i + 2 + len(casts)] == [("return", [value])]
+                        gets.append((where_line, fn["name"], values, casts, i > asked, returns == 1 and direct))
                     if self.forms and op == "callmethod" and name.lower() == "castas" and len(values) == 1:
                         self.cast_as_call(path, where_line, values[0])
                     in_loop = any(a <= i <= b for a, b in loops)
