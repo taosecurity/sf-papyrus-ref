@@ -171,7 +171,7 @@ def read_declarations(text):
     return info
 
 
-CALL_RE = re.compile(rf"(?:(?P<pre>(?:\bas\s+(?P<cast>{TYPE})\s*\)|(?<!\w)(?P<obj>{IDENT})\s*(?P<idx>\[[^\]]*\])?|\))"
+CALL_RE = re.compile(rf"(?:(?P<pre>(?:\bas\s+(?P<cast>{TYPE})\s*\)|(?<![\w:])(?P<obj>(?:{IDENT}:)*{IDENT})\s*(?P<idx>\[[^\]]*\])?|\))"
                      rf"\s*\.\s*)|(?<![\w.]))(?P<name>{IDENT})\s*\(")
 
 

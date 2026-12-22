@@ -40,6 +40,10 @@ All folders, scripts and plugins here are made up.
     It checked 1 file and found 2 errors and 0 warnings.
     It looked up 3 GetFormFromFile calls in 1 plugin; 0 calls could not be checked.
 
+### Fixed
+
+- **A call on a script in a namespace, such as `MyLib:Tools.Spawn()`, is now matched to that script.** `check` matched such a call by its name alone, and the pages from `html` didn't link it.
+
 ### Limits
 
 - `callers --quest` matches the EditorID as a property or variable name. A call through a chain such as `A.B.Name()` is marked `name only`, and a name inside a string is never a call.

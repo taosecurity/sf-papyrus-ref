@@ -100,6 +100,15 @@ class Library(unittest.TestCase):
         self.assertEqual((code, doc["findings"]), (0, []))
         self.assertNotIn("not_typed", doc)
 
+    def test_script_in_a_namespace(self):
+        write(self.lib, {"SfprSpace.psc": "Scriptname Sfpr:Space Native Hidden\nFunction Go(int a) native global\n"})
+        write(self.user, {"SfprUser.psc": "Scriptname Sfpr:User extends Quest\nFunction Go()\nEndFunction\nFunction Run()\n"
+                                          "  Sfpr:Space.Go(1)\n  Sfpr:Space.Go()\n  Sfpr:Space.Gone()\n"
+                                          "  Sfpr:User.Go()\nEndFunction\n"})
+        code, doc, found = self.found()
+        self.assertEqual((code, doc["library_calls"], doc["not_typed"]), (1, 3, []))
+        self.assertEqual(found, [(6, "library-params", "Sfpr:Space.Go"), (7, "library-missing", "Sfpr:Space.Gone")])
+
     def test_no_scripts_in_library(self):
         empty = os.path.join(self.tmp.name, "empty")
         os.makedirs(empty)

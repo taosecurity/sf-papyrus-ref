@@ -179,6 +179,13 @@ class Forms(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("no plugin (.esm, .esp or .esl)", err)
 
+    def test_the_folder_without_forms_names_the_option(self):
+        code, _, err = run(os.path.join(FIXTURES, "SfprForms.psc"), "--data", self.data)
+        self.assertEqual(code, 2)
+        self.assertIn(f"{self.data} is a folder", err)
+        self.assertIn("add --forms", err)
+        self.assertNotIn("Reinstall", err)
+
     def test_nothing_changes_without_the_option(self):
         code, out, _ = run(os.path.join(FIXTURES, "SfprForms.psc"), "--json")
         self.assertEqual(code, 0)

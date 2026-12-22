@@ -263,6 +263,9 @@ class Ref:
 
     def __init__(self, path=DEFAULT_DATA):
         self.path = path
+        if os.path.isdir(path):
+            raise DataError(f"{path} is a folder, but --data takes a name list file here. To look up GetFormFromFile IDs "
+                            "in a folder of plugins, use check and add --forms.")
         try:
             with open(path, encoding="utf-8") as f:
                 self.doc = json.load(f)

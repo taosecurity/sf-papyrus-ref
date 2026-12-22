@@ -116,6 +116,13 @@ class Callers(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("SfprMod.psc:3: Go calls SfprRoles.SetReady on SfprMod\n", out)
 
+    def test_script_in_a_namespace(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with open(os.path.join(folder, "Space.psc"), "w", encoding="utf-8") as f:
+                f.write("Scriptname Sfpr:Space\nFunction Go() global\n  Sfpr:Space.Go()\nEndFunction\n")
+            self.assertEqual(self.where("Sfpr:Space.Go", sources=folder),
+                             [("Sfpr:Space", 3, "Go", "Sfpr:Space.Go", "exact")])
+
     def test_quest_uses(self):
         _, j = self.rows("--quest", "sfprquest01")
         self.assertEqual([(r["script"].rpartition(":")[2], r["line"], r["function"], r["use"], r["calls"])
