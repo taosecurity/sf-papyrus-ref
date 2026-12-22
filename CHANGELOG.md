@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.4.1 (unreleased)
+
+A script that passed 0.4.0 can get an error from 0.4.1, because more of it is checked. Run your checks again.
+
+### Fixes
+
+- **`check` and `callers`: a `;/` comment that is never closed is an error that names the file and the line.** 0.4.0 has this bug: it ends with exit code 0 and hides every call after the comment's start, a call that the library lacks included.
+- **`check` and `callers`: a `Struct` line without a readable name, such as `Struct Pair extra`, is an error that names the file and the line.** 0.4.0 has this bug: it reads the struct's members as the script's own, so a member with a property's name changes that property's type, and `check --library` can pass a call that the library lacks. The compiler refuses both kinds of script. Both now end `check` and `callers` with exit code 2, and `build-local` and `html` print a warning and go on.
+- **`callers --quest` names a script that can't be read and ends with exit code 2.** 0.4.0 has this bug: it says nothing about such a script and ends as if it had read it all. Such a script also gets no `declares it and never uses it` row, because the use may be in the unread part.
+- **`callers --quest` no longer lists a struct's member as the quest.** 0.4.0 has this bug: a member with the quest's EditorID as its name is listed as `declares MQ1 and never uses it`.
+- **`callers --show-source` stops at a block comment that starts after the call.** 0.4.0 has this bug: when the comment's first line ends in a backslash, it prints the following lines of the comment as part of the call.
+- **`check --library` notes a `.pex` file that differs from the `.psc` file of the same script.** The `.psc` file is still the one that is read. The note names both files and the functions or events that one lacks or declares with another number of parameters (`library_not_used` in `--json`). 0.4.0 has this gap: it leaves the `.pex` file out without a word.
+- **`check --forms` uses the default of a wrapper function's parameter.** With `Form Function Fetch(Int aiID, String asPlugin = "MyMod.esm")`, the call `Fetch(0x800)` is now looked up. 0.4.0 has this gap: it lists the function's own line as not checked and looks nothing up.
+- **`check --forms` follows a wrapper function's calls from checked scripts that extend its script.** The call is one without an object, or through `Self.`, in a script that has no function of that name of its own. 0.4.0 has this gap: it looks up only the calls in the function's own script.
+- **`check --forms` judges each cast in a chain.** 0.4.0 has this bug: it checks the first cast only, so `(Game.GetFormFromFile(...) as Form) as Quest` passes on a record that is no quest.
+- **`check --forms` checks a cast of what a wrapper function returns, such as `Fetch(0x802) as Quest`,** when the function's one `Return` is the lookup itself and a wrong ID would be an error there. 0.4.0 has this gap: it passes such a cast without a note.
+
+### Example
+
+The scripts and the plugin here are made up. `MyMod.esm` holds a MISC record at 0x802 and nothing at 0x998 or 0x999. `MyMoreForms` extends `MyForms`. 0.4.0 finds no error here.
+
+    > sf-papyrus-ref check Forms --forms --data Data
+    sf-papyrus-ref 0.4.1 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
+    Forms\MyForms.psc:6: error: Game.GetFormFromFile(0x000999, "MyMod.esm") returns None: MyMod.esm has no record with that ID (called through Fetch)
+    Forms\MyForms.psc:7: error: Game.GetFormFromFile(0x000802, "MyMod.esm") as Quest gives None: that ID holds record type MISC, not QUST (called through Fetch)
+    Forms\MyMoreForms.psc:3: error: Game.GetFormFromFile(0x000998, "MyMod.esm") returns None: MyMod.esm has no record with that ID (called through Fetch)
+    Forms\MyForms.psc:8: error: Game.GetFormFromFile(0x000802, "MyMod.esm") as Quest gives None: that ID holds record type MISC, not QUST
+    Forms\MyForms.psc:3: note: this GetFormFromFile call was not checked: its ID and plugin name are parameters of Fetch, so only the calls of Fetch in this script and in the checked scripts that extend it were looked up
+    It checked 2 files and found 4 errors and 0 warnings.
+    It looked up 4 GetFormFromFile calls in 1 plugin; 1 call could not be checked.
+
 ## 0.4.0 (2026-12-22)
 
 ### Fixes

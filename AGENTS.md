@@ -1,6 +1,6 @@
 # AGENTS.md: sf-papyrus-ref for AI assistants
 
-These are plain steps for an AI assistant helping someone use sf-papyrus-ref. Every command here was run once on sf-papyrus-ref 0.4.0 before release. The [README](README.md) has the full description.
+These are plain steps for an AI assistant helping someone use sf-papyrus-ref. Every command here was run once on sf-papyrus-ref 0.4.1 before release. The [README](README.md) has the full description.
 
 ## 1. What it is for
 
@@ -20,11 +20,11 @@ sf-papyrus-ref is an offline reference for Starfield's Papyrus scripting languag
 
 ## 3. Install
 
-Download `sf-papyrus-ref-0.4.0.zip` and `sf-papyrus-ref-0.4.0.zip.sha256` from https://github.com/taosecurity/sf-papyrus-ref/releases, then check the zip:
+Download `sf-papyrus-ref-0.4.1.zip` and `sf-papyrus-ref-0.4.1.zip.sha256` from https://github.com/taosecurity/sf-papyrus-ref/releases, then check the zip:
 
-    certutil -hashfile sf-papyrus-ref-0.4.0.zip SHA256
+    certutil -hashfile sf-papyrus-ref-0.4.1.zip SHA256
 
-On Linux, run `sha256sum -c sf-papyrus-ref-0.4.0.zip.sha256` instead. Unzip it (Extract All on Windows makes one folder, `sf-papyrus-ref-0.4.0`; on Linux use `unzip sf-papyrus-ref-0.4.0.zip -d sf-papyrus-ref-0.4.0`) and keep its files together; `sf_papyrus_ref.py` loads `pexread.py`, `pscread.py`, `pluginread.py`, `htmlsite.py`, `data/` and `site-assets/` from its own folder.
+On Linux, run `sha256sum -c sf-papyrus-ref-0.4.1.zip.sha256` instead. Unzip it (Extract All on Windows makes one folder, `sf-papyrus-ref-0.4.1`; on Linux use `unzip sf-papyrus-ref-0.4.1.zip -d sf-papyrus-ref-0.4.1`) and keep its files together; `sf_papyrus_ref.py` loads `pexread.py`, `pscread.py`, `pluginread.py`, `htmlsite.py`, `data/` and `site-assets/` from its own folder.
 
 ## 4. Prove the install works
 
@@ -75,13 +75,13 @@ It prints `Debug.Notification  (function)`, then `Flags: DebugOnly`, and exits w
 
       python -I sf_papyrus_ref.py check "<mod folder>" --library "<library folder>" --json
 
-  It compares argument counts and names, not types. `not_typed` lists the calls it couldn't check. `not_in_library` names the scripts called that aren't in the library's folder or on the official list: the mod's own scripts, the game's quest scripts and properties that a parent script declares belong there, and one of the library's scripts there means that this version lacks it. A finding's `call` can hold several names joined by `or`, and `library_not_used` lists the library files that weren't used, with the reason.
+  It compares argument counts and names, not types. `not_typed` lists the calls it couldn't check. `not_in_library` names the scripts called that aren't in the library's folder or on the official list: the mod's own scripts, the game's quest scripts and properties that a parent script declares belong there, and one of the library's scripts there means that this version lacks it. A finding's `call` can hold several names joined by `or`, and `library_not_used` lists the library files that weren't used, with the reason. That includes a `.pex` file whose functions, events or parameter counts differ from the `.psc` file that was read instead: tell the user, because the version in the game may be the `.pex`.
 
 - Look up the IDs a mod's scripts give to `Game.GetFormFromFile` (`--data` is the folder that holds the plugins):
 
       python -I sf_papyrus_ref.py check "<mod folder>" --forms --data "<the game's Data folder>" --json
 
-  `forms_looked_up` gives each ID's `record_type`, and `forms_not_checked` the calls it couldn't check. A finding's `rule` is `form-missing`, `form-deleted`, `form-not-placed` or `form-wrong-type`. A row with `through` was looked up at a call of that function of the script. `cast_as` lists every `CastAs` call as `file`, `line`, `script` (null when it isn't a constant) and `found` (true, false or null): false means no known script has the name, which is never an error. An ID that lands on another real record passes when the cast allows its type.
+  `forms_looked_up` gives each ID's `record_type`, and `forms_not_checked` the calls it couldn't check. A finding's `rule` is `form-missing`, `form-deleted`, `form-not-placed` or `form-wrong-type`. A row with `through` was looked up at a call of that function, in its own script or in a checked script that extends it. `cast_as` lists every `CastAs` call as `file`, `line`, `script` (null when it isn't a constant) and `found` (true, false or null): false means no known script has the name, which is never an error. An ID that lands on another real record passes when the cast allows its type.
 
 - Compare the official list with the user's sources:
 
@@ -138,6 +138,6 @@ Each returns the same JSON as the matching command with `--json`, plus `exit_cod
 - The shipped list holds names, flags and wiki links only. Without `build-local` there are no signatures, and inherited calls are matched by name. Findings marked `name only` are less certain.
 - `callers --quest` matches the EditorID as a property or variable name; a quest held under another name isn't found. A name inside a string is never a call.
 - `check --library` compares argument counts and names, not types, and doesn't check events. A short name from an imported namespace (`Import MyLib`, then `Tools.Spawn()`) isn't checked, and `not_in_library` lists `Tools` even when the library has `MyLib:Tools`. A function that a script extender adds to a game script, called on a library script that extends it, is reported as missing from the library: confirm it in the extender's sources, then pass `--allow Script.Name`.
-- `check --forms` passes an ID that lands on another real record that the cast allows, and doesn't see a property value set in the plugin. It checks a cast only for the game types whose record types it knows (not `Ammo`, `Door`, `Light` or `Terminal`, for example), and follows an ID through one function of the same script. There a wrong ID is only a note when that function tests anything before the lookup or has several lookups, and a cast of what the function returns (`Fetch(0x800) as Quest`) isn't checked. Of two casts in a row, only the first is checked. A `CastAs` name is looked for among the checked scripts, the official list, the `build-local` cache and a `--library` folder, so without `build-local` most names show as not found. In a `.psc`, an ID in brackets of its own, an argument given by name and a constant written with `Self.` are listed as not checked.
+- `check --forms` passes an ID that lands on another real record that the cast allows, and doesn't see a property value set in the plugin. It checks a cast only for the game types whose record types it knows (not `Ammo`, `Door`, `Light` or `Terminal`, for example), and follows an ID through one function, from calls in its own script and calls without an object (or through `Self.`) in checked scripts that extend it. There a wrong ID is only a note when that function tests anything before the lookup or has several lookups. A cast of what the function returns (`Fetch(0x800) as Quest`) is checked only when the function's one `Return` is the lookup itself and a wrong ID would be an error there. Calls through a variable or `Parent.` aren't followed. A `CastAs` name is looked for among the checked scripts, the official list, the `build-local` cache and a `--library` folder, so without `build-local` most names show as not found. In a `.psc`, an ID in brackets of its own, an argument given by name and a constant written with `Self.` are listed as not checked.
 - A `.psc` script that can't be read (a `Struct` line without a readable name, a `Struct` with no `EndStruct`, or a `;/` comment that is never closed) is an error for `check` and `callers` (exit code 2), and a warning for `build-local` and `html`.
 - `check` reads scripts lightly. It is not a compiler, and calls on chained expressions (`a.b.Name()`) are matched by name only.

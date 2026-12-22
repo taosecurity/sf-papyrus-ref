@@ -51,7 +51,7 @@ import sys
 import unicodedata
 import zipfile
 
-VERSION = "0.4.0"
+VERSION = "0.4.1"
 AUTHOR = "Richard Bejtlich"
 LICENSE = "MIT"
 URL = "https://github.com/taosecurity/sf-papyrus-ref"

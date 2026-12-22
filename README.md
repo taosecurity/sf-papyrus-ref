@@ -16,7 +16,7 @@ Look up a function. This run is on a fresh install, before `build-local`, so it 
 
 ```
 > sf-papyrus-ref lookup Debug.Notification
-sf-papyrus-ref 0.4.0 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
+sf-papyrus-ref 0.4.1 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
 Debug.Notification  (function)
   Flags: DebugOnly
   Official page: https://starfield.creationkit.bethesda.net/w/index.php?title=Notification_-_Debug
@@ -27,7 +27,7 @@ Check a script. The release zip holds a small made-up test script in `tests\fixt
 
 ```
 > sf-papyrus-ref check tests\fixtures\SfprFixture.psc --allow Debug.Trace
-sf-papyrus-ref 0.4.0 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
+sf-papyrus-ref 0.4.1 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
 tests\fixtures\SfprFixture.psc:8: warning: Debug.Notification is DebugOnly: it does nothing in release builds on Xbox and PlayStation
 tests\fixtures\SfprFixture.psc:11: warning: Utility.Wait is Latent and is called inside a loop: each pass waits for it to finish
 tests\fixtures\SfprFixture.psc:15: error: Game.Warning is BetaOnly: it is meant for beta builds and should never ship
@@ -58,9 +58,9 @@ The five flags come from the official wiki: Latent, Non-delayed, DebugOnly, Beta
 sf-papyrus-ref needs Python 3.11 or newer, on Windows or Linux. There's nothing else to install, because it uses Python's standard library only.
 
 1. Install Python 3.11 or newer from [python.org](https://www.python.org/downloads/). On the first screen of the installer, tick **Add python.exe to PATH**. To check that it worked, open a new Command Prompt and type `python --version`. It should print a version number.
-2. Download `sf-papyrus-ref-0.4.0.zip` and its `.sha256` file from the [releases page](https://github.com/taosecurity/sf-papyrus-ref/releases).
-3. Check the zip. On Windows, run `certutil -hashfile sf-papyrus-ref-0.4.0.zip SHA256` and compare the result with the `.sha256` file. On Linux, run `sha256sum -c sf-papyrus-ref-0.4.0.zip.sha256`.
-4. Unzip it. In File Explorer, right-click the zip, choose **Extract All** and pick a folder, for example `C:\Tools`. The zip holds the files directly, so Windows makes one folder named after the zip, `C:\Tools\sf-papyrus-ref-0.4.0`, and nothing is nested inside it. On Linux, run `unzip sf-papyrus-ref-0.4.0.zip -d sf-papyrus-ref-0.4.0`. Keep its files together.
+2. Download `sf-papyrus-ref-0.4.1.zip` and its `.sha256` file from the [releases page](https://github.com/taosecurity/sf-papyrus-ref/releases).
+3. Check the zip. On Windows, run `certutil -hashfile sf-papyrus-ref-0.4.1.zip SHA256` and compare the result with the `.sha256` file. On Linux, run `sha256sum -c sf-papyrus-ref-0.4.1.zip.sha256`.
+4. Unzip it. In File Explorer, right-click the zip, choose **Extract All** and pick a folder, for example `C:\Tools`. The zip holds the files directly, so Windows makes one folder named after the zip, `C:\Tools\sf-papyrus-ref-0.4.1`, and nothing is nested inside it. On Linux, run `unzip sf-papyrus-ref-0.4.1.zip -d sf-papyrus-ref-0.4.1`. Keep its files together.
 5. Open the unzipped folder in File Explorer, click the address bar at the top, type `cmd` and press Enter. A Command Prompt window opens in that folder, ready for the commands below.
 6. Try it:
 
@@ -88,7 +88,7 @@ Give it a name, or a script and a name. The Example above shows a name that exis
 
 ```
 > sf-papyrus-ref lookup Notifcation
-sf-papyrus-ref 0.4.0 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
+sf-papyrus-ref 0.4.1 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
 Notifcation: Not in the official list. It may be a script extender (SFSE) function, a function from another mod's script, or a made-up name. The Papyrus compiler is the final judge.
 Did you mean: Notification, OnStoryInfection, GetClassification, IsInFaction, GetLocation
 ```
@@ -99,7 +99,7 @@ Did you mean: Notification, OnStoryInfection, GetClassification, IsInFaction, Ge
 
 ```
 > sf-papyrus-ref script Utility
-sf-papyrus-ref 0.4.0 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
+sf-papyrus-ref 0.4.1 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
 Utility - Functions (25)
   CallGlobalFunction  [Latent, Non-delayed]
   CallGlobalFunctionNoWait  [Non-delayed]
@@ -116,7 +116,7 @@ Utility - Functions (25)
 
 ```
 > sf-papyrus-ref list --flag latent --script Utility
-sf-papyrus-ref 0.4.0 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
+sf-papyrus-ref 0.4.1 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
 Utility.CallGlobalFunction  (function)
 Utility.Wait  (function)
 Utility.WaitGameTime  (function)
@@ -128,7 +128,7 @@ Utility.WaitMenuPause  (function)
 
 ```
 > sf-papyrus-ref data
-sf-papyrus-ref 0.4.0 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
+sf-papyrus-ref 0.4.1 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
 Data file: ...\sf-papyrus-ref\data\official-names.json
 The list comes from official wiki revision 8392 and was built on 2026-11-24.
 It holds 103 scripts, 1401 functions, 540 events and 3 structs.
@@ -142,7 +142,7 @@ The shipped list holds names and flags only. Run this once to add signatures and
 
 ```
 > sf-papyrus-ref build-local
-sf-papyrus-ref 0.4.0 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
+sf-papyrus-ref 0.4.1 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
 It read 1702 scripts (8381 functions, events and structs) from C:\Program Files (x86)\Steam\steamapps\common\Starfield\Tools\ContentResources.zip.
 102 of the 103 scripts on the official list are among them.
 It saved the local cache to C:\Users\<you>\AppData\Local\sf-papyrus-ref\local.json. The cache stays on this machine, so never share it.
@@ -184,7 +184,7 @@ Names in your sources but not on the wiki: 497
 
 ```
 > sf-papyrus-ref callers MyRoles.SetReady --sources MyMod\Scripts\Source
-sf-papyrus-ref 0.4.0 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
+sf-papyrus-ref 0.4.1 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
 MyRoles.psc:7: Reset calls MyRoles.SetReady
 MyStarter.psc:6: Go calls MyRoles.SetReady
 It read 2 scripts from MyMod\Scripts\Source and found 2 calls to MyRoles.SetReady in 2 scripts.
@@ -194,7 +194,7 @@ It read 2 scripts from MyMod\Scripts\Source and found 2 calls to MyRoles.SetRead
 
 ```
 > sf-papyrus-ref callers --quest MyQuest01 --sources MyMod\Scripts\Source
-sf-papyrus-ref 0.4.0 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
+sf-papyrus-ref 0.4.1 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
 MyStarter.psc:6: Go calls MyQuest01.SetReady
 MyStarter.psc:7: Go calls MyQuest01.Start
 It read 2 scripts from MyMod\Scripts\Source and found 2 uses of MyQuest01 in 1 script.
@@ -217,7 +217,7 @@ It matches the quest's EditorID as a property or variable name. A script can hol
 
 ```
 > sf-papyrus-ref html
-sf-papyrus-ref 0.4.0 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
+sf-papyrus-ref 0.4.1 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
 It read 1702 scripts (8381 functions, events and structs) from C:\Program Files (x86)\Steam\steamapps\common\Starfield\Tools\ContentResources.zip.
 It linked 30075 calls to the function they reach.
 It wrote 1705 pages to C:\Users\<you>\AppData\Local\sf-papyrus-ref\site. Open C:\Users\<you>\AppData\Local\sf-papyrus-ref\site\index.html in your browser.
@@ -248,7 +248,7 @@ The pages hold Bethesda's script text, so **keep them on your PC or your home ne
 
 ```
 > sf-papyrus-ref compare MyMod\Scripts\Source --all
-sf-papyrus-ref 0.4.0 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
+sf-papyrus-ref 0.4.1 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
 identical  MyMod\Scripts\Source\Debug.psc
 not in CK  MyMod\Scripts\Source\MyQuestScript.psc  (Scriptname MyQuestScript)
 changed    MyMod\Scripts\Source\Utility.psc  (+4 -0 lines against Scripts/Source/Utility.psc)
@@ -283,7 +283,7 @@ Your mod calls another author's script library, and the library has more than on
 
 ```
 > sf-papyrus-ref check Patch --library Library
-sf-papyrus-ref 0.4.0 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
+sf-papyrus-ref 0.4.1 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
 Patch\MyPatch.psc:4: error: CoolLib.Spawn is called with 2 argument(s); the library's version takes 1: Function Spawn(int aiCount) native global
 Patch\MyPatch.psc:5: error: CoolLib.Despawn is not in this version of the library
 It checked 1 file and found 2 errors and 0 warnings.
@@ -293,7 +293,7 @@ It held 2 calls against 1 script in Library; 0 calls could not be typed.
 (`Patch` and `Library` are made-up folders: your scripts, and the library's.)
 
 - The limits: it compares the number of arguments and the names of named arguments, **not their types**. It doesn't check your `Event` signatures against what the library sends, and that covers callback functions that a library calls by name.
-- A compiled `.pex` library keeps no default values, so a `.psc` call that passes too few arguments goes unseen there. When the folder holds both, the `.psc` file is read.
+- A compiled `.pex` library keeps no default values, so a `.psc` call that passes too few arguments goes unseen there. When the folder holds both, the `.psc` file is read. When the two declare other functions or events, or other numbers of parameters, a note names both files and up to five of the names. It compares nothing else, such as parameter types, and leaves out the functions that the compiler adds.
 - A script in the library replaces the official list's names for that script.
 - A library file that isn't used gets a note that says why and which copy was used, for example when the folder holds two versions side by side. Give `--library` one version's folder. `--json` lists these in `library_not_used`.
 - A function that is called without an object and is missing can name several scripts, such as `LibA.Go or LibB.Go`: the nearest of your script's parents that is in the library, and each library script that it imports. `--allow` with any one of the names leaves the call out.
@@ -309,7 +309,7 @@ It held 2 calls against 1 script in Library; 0 calls could not be typed.
 
 ```
 > sf-papyrus-ref check Forms --forms --data Data
-sf-papyrus-ref 0.4.0 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
+sf-papyrus-ref 0.4.1 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
 Forms\MyForms.psc:5: error: Game.GetFormFromFile(0x000999, "MyMod.esm") returns None: MyMod.esm has no record with that ID
 Forms\MyForms.psc:6: error: Game.GetFormFromFile(0x000802, "MyMod.esm") as ObjectReference gives None: that ID holds record type MISC, not a reference placed in the world
 It checked 1 file and found 2 errors and 0 warnings.
@@ -318,21 +318,24 @@ It looked up 3 GetFormFromFile calls in 1 plugin; 0 calls could not be checked.
 
 (`Forms` and `Data` are made-up folders with a made-up script and plugin.) It reports an error when the plugin has no record with that ID, when the plugin only changes another plugin's record, when it marks the record as deleted, and when the record can't be the type that the result is cast to, such as `as Quest` on a placed reference. A type of your mod is followed to the game's type that it extends. It reads plugins and never changes them.
 
-An ID or plugin name that a function of your script takes as a parameter is looked up at each call of that function in the same script, when the function doesn't change the parameter and the script has only one function of that name. This follows one level only. The function's own line is still listed as not checked, because another script can call it too.
+An ID or plugin name that a function of your script takes as a parameter is looked up at each call of that function, when the function doesn't change the parameter and the script has only one function of that name.
 
-When such a function tests anything before the lookup (with `If`, `While`, `&&` or `||`), or has more than one lookup, a wrong ID is a `note:`, not an error: the function may not make that lookup at that call. The note says what would be wrong. A cast of what the function returns, such as `Fetch(0x800) as Quest`, isn't checked and gets no note. A cast inside the function is.
+The calls are those in the same script, and those made without an object (or through `Self.`) in a checked script that extends it and has no function of that name of its own. Every script in the line of parents between the two must be among the ones being checked. This follows one level only. A parameter that a call leaves out takes its default, when that is a literal; after an argument given by name, no default is filled in. The function's own line is still listed as not checked, because another script can call it too.
+
+When such a function tests anything before the lookup (with `If`, `While`, `&&` or `||`), or has more than one lookup, a wrong ID is a `note:`, not an error: the function may not make that lookup at that call. The note says what would be wrong.
+
+A cast inside the function is checked. A cast of what the function returns, such as `Fetch(0x800) as Quest`, is checked too, but only when the function's one `Return` statement is the lookup itself (with or without casts), and the function neither tests anything before the lookup nor has a second one. In any other case that cast gets no note. A function whose lookup takes no parameter is looked up at its own line only, so a cast of what it returns isn't checked either.
 
 `--forms` also looks at the script name given to `CastAs`, which is how a script reaches another mod's script without building against it. A name that isn't among the scripts you check, the official list, your `build-local` cache and a `--library` folder is listed at the end. That is never an error.
 
 The limits:
 
 - **An ID that lands on another real record passes, unless the cast rules that record out.** A large plugin holds millions of placed references, so a small typo often lands on one. `--json` lists each looked-up record's type (`record_type`), so you can see what you got.
-- Only an ID and plugin name that are constants in the script are looked up: a literal, a `Const` variable or property, or (in `.psc`) an `AutoReadOnly` property. A sum, or (in `.pex`) an `AutoReadOnly` property, is listed as not checked. So is an ID that goes through two functions or through a function that changes it. A call through a variable of the script's own type (`akOther.Fetch(0x999)`) isn't looked up and gets no note of its own. Calls of such a function in other scripts aren't looked up.
+- Only an ID and plugin name that are constants in the script are looked up: a literal, a `Const` variable or property, or (in `.psc`) an `AutoReadOnly` property. A sum, or (in `.pex`) an `AutoReadOnly` property, is listed as not checked. So is an ID that goes through two functions or through a function that changes it. A call through a variable of the script's own type or of a type that extends it (`akOther.Fetch(0x999)`) or through `Parent.` isn't looked up and gets no note of its own. Calls in scripts that don't extend the function's script, or that you don't check along with it, aren't looked up either.
 - In a `.psc`, an ID in brackets of its own (`(0x800)`), an argument given by name (`aiFormID = 0x800`) and a constant written with `Self.` are listed as not checked too, with the reason "not a constant". Write the ID or the constant's name plainly to have it looked up.
 - A property value set in the plugin, over the script's default, isn't seen.
 - A plugin that isn't in the folder, or a plugin it needs that isn't, is listed as not checked, not as an error.
 - An ID below 0x800 that `Starfield.esm` doesn't hold, such as the player's (0x14), is listed as not checked: the game itself holds those.
-- Of two casts in a row, `(Game.GetFormFromFile(...) as Form) as Quest`, only the first is checked, and the second gets no note.
 - A cast is checked only for the game types whose record types the tool knows. Some, such as `Ammo`, `Door`, `Light` and `Terminal`, are not among them. A cast to one of those, or to a script whose parents it can't find, is listed as not checked. Give it your mod's whole folder, and run `build-local` once.
 - For `CastAs`, without a `build-local` cache most names are listed as not found. So are a DLC's scripts that your Creation Kit's sources lack, and Fragments scripts unless `build-local` ran with `--include-fragments`. A name passed through a function's parameter is listed as not checked and isn't followed.
 
