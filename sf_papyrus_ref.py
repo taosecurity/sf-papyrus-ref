@@ -1082,7 +1082,7 @@ class Checker:
                     self.library_calls += 1
                     why = params_problem(params_of(m), args)
                     if why:
-                        self.library_finding(where, line, "library-params", f"{known.spelled(s)}.{m['name']}",
+                        self.library_finding(where, line, "library-params", [f"{known.spelled(s)}.{m['name']}"],
                                              f"{why}: {m['sig']}")
                     return
             if s.lower() not in self.library and known.flags_on(s, name)[1]:
@@ -1102,11 +1102,15 @@ class Checker:
         if not ours:
             return
         self.library_calls += 1
-        label = f"{known.spelled(ours[0])}.{name}"
-        self.library_finding(where, line, "library-missing", label, "is not in this version of the library")
+        # A call without an object may have meant the script's parent or any imported script, so all are named.
+        able = [s for s in chain if s in ours][:1] + [s for s in imports if s in ours]
+        calls = list(dict.fromkeys(f"{known.spelled(s)}.{name}" for s in able))
+        self.library_finding(where, line, "library-missing", calls, "is not in this version of the library")
 
-    def library_finding(self, where, line, rule, call, why):
-        if call.lower() not in self.allow:
+    def library_finding(self, where, line, rule, calls, why):
+        """Report a call unless --allow names it. calls holds every Script.Name that the call may have meant."""
+        if not any(c.lower() in self.allow for c in calls):
+            call = " or ".join(calls)
             self.library_findings.append({"file": where, "line": line, "call": call, "rule": rule,
                                           "severity": "error", "confidence": "exact", "message": f"{call} {why}"})
 

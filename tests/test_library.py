@@ -249,6 +249,21 @@ class Library(unittest.TestCase):
         doc = json.loads(run(user, "--library", self.lib, "--json")[1])
         self.assertEqual([(x["line"], x["call"]) for x in doc["not_typed"]], [(3, "Spin"), (4, "Halt")])
 
+    def test_a_missing_call_without_an_object_names_every_candidate(self):
+        """Any of the imported scripts, or the script's own parent, may be the one that lost the function."""
+        write(self.lib, {"SfprMore.psc": "Scriptname SfprMore Native Hidden\nFunction Other() native global\n",
+                         "SfprBase.psc": "Scriptname SfprBase\nFunction Mine()\nEndFunction\n"})
+        for parent, label in (("", "SfprLib.Gone or SfprMore.Gone"),
+                              (" extends SfprBase", "SfprBase.Gone or SfprLib.Gone or SfprMore.Gone")):
+            write(self.user, {"SfprUser.psc": f"Scriptname SfprUser{parent}\nImport SfprLib\nImport SfprMore\n"
+                                              "Import sfprlib\nFunction Go()\n  Gone()\nEndFunction\n"})
+            code, doc, rows = self.found()
+            self.assertEqual((code, rows), (1, [(6, "library-missing", label)]))
+            self.assertEqual(doc["findings"][0]["message"], f"{label} is not in this version of the library")
+            for one in label.split(" or "):
+                self.assertEqual(self.found("--allow", one)[::2], (0, []))
+            self.assertEqual(self.found("--allow", "SfprThing.Gone")[0], 1)
+
     def test_no_scripts_in_library(self):
         empty = os.path.join(self.tmp.name, "empty")
         os.makedirs(empty)

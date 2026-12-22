@@ -9,6 +9,7 @@
 - **`check --forms`: an ID whose record the plugin marks as deleted is an error** (rule `form-deleted` in `--json`). 0.3.0 counts such a record as there.
 - **`check --forms`: a cast after brackets around the whole call, `(Game.GetFormFromFile(...)) as ObjectReference`, is checked too.** 0.3.0 passes the call without looking at the cast.
 - **A zip that can't be read, because it has a password or its data is damaged, ends `callers`, `build-local`, `html` and `compare` with an error and exit code 2.** 0.3.0 ends with a Python traceback.
+- **`check --library`: a missing function called without an object names every library script it may have come from.** With several `Import` lines, 0.3.0 names the first imported script, and `--allow` with the right script doesn't silence the error. Now the error reads `LibA.Go or LibB.Go`, and `--allow` with either one silences it.
 
 ## 0.3.0 (2026-12-22)
 
