@@ -159,6 +159,22 @@ class Callers(unittest.TestCase):
                     self.assertEqual(ref_mod.main([*argv, "--sources", src, "--quiet"]), 0)
                 self.assertEqual(err.getvalue().count(want), 1, argv)
 
+    def test_quest_says_that_a_script_can_t_be_read(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name, text in (("SfprGood", "Quest Property SfprQuest01 Auto\n"),
+                               ("SfprOpen", "Struct SfprPair\n  Int Size\n"),
+                               ("SfprLine", "Struct\n  Int Size\nEndStruct\n"), ("SfprNote", ";/ notes\n")):
+                with open(os.path.join(folder, name + ".psc"), "w", encoding="utf-8") as f:
+                    f.write(f"Scriptname {name}\n{text}")
+            code, out, err = run("--quest", "SfprQuest01", "--sources", folder, "--no-local")
+            self.assertEqual(code, 2)
+            self.assertIn("SfprGood.psc:2: declares SfprQuest01", out)
+            for want in ("SfprOpen.psc:2: Struct SfprPair has no EndStruct", "SfprLine.psc:2: this Struct line",
+                         "SfprNote.psc:2: a block comment"):
+                self.assertIn("Error: " + want, err)
+            code, out, _ = run("--quest", "SfprQuest01", "--sources", folder, "--no-local", "--json")
+            self.assertEqual((code, len(json.loads(out)["errors"])), (2, 3))
+
     def test_a_struct_is_not_a_function_of_its_name(self):
         with tempfile.TemporaryDirectory() as folder:
             for name, text in (("SfprBase", "Function Data(int a)\nEndFunction\n"),
