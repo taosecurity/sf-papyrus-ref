@@ -992,6 +992,7 @@ class Checker:
     def __init__(self, ref, local, allow=(), creations=False, strict=False, library=None, forms=False, checked=None):
         # GetFormFromFile calls for --forms: the ones to look up, and the ones with a value only the game knows
         self.forms, self.form_calls, self.forms_skipped = forms, [], []
+        self.form_scripts = []  # for --forms: each checked script's lookups and calls, judged after all are read
         self.cast_as = []  # for --forms: the CastAs calls, with the script each one names and whether it is known
         self.library = library  # {lowercase script name: declarations} from --library, or None
         self.library_calls, self.untyped, self.library_findings = 0, [], []
@@ -1180,25 +1181,58 @@ class Checker:
     def not_typed(self, where, line, name, holders, why):
         self.untyped.append({"file": where, "line": line, "call": name, "library_scripts": holders, "reason": why})
 
-    def form_calls_of(self, where, gets, calls, own):
+    def judge_forms(self):
+        """Note the lookups of every script that was read. A call without an object that no function of its own script
+        answers goes to the nearest script in its line of parents that has one, when all of those are being checked. A
+        script that was read from both its .psc and its .pex counts once, as its .psc."""
+        primary, incoming = {}, {}
+        for s in sorted(self.form_scripts, key=lambda s: s["compiled"]):
+            primary.setdefault(s["own"][0].lower(), s)
+        for s in self.form_scripts:
+            if s["compiled"] and not primary[s["own"][0].lower()]["compiled"]:
+                continue
+            for fn, sites in s["outside"].items():
+                parent, seen = s["own"][1].lower(), {s["own"][0].lower()}
+                while parent in primary and parent not in seen and fn not in primary[parent]["names"]:
+                    seen.add(parent)
+                    parent = primary[parent]["own"][1].lower()
+                if parent not in primary or parent in seen:
+                    continue
+                incoming.setdefault((parent, fn), []).extend((s["where"], *site) for site in sites)
+        for s in self.form_scripts:
+            key = s["own"][0].lower()
+            calls = {fn: [(s["where"], *site) for site in sites] for fn, sites in s["calls"].items()}
+            if s is primary[key]:
+                for (script, fn), sites in incoming.items():
+                    if script == key:
+                        calls.setdefault(fn, []).extend(sites)
+            self.form_calls_of(s["where"], s["gets"], calls, s["own"], s["defaults"])
+        self.form_scripts = []
+
+    def form_calls_of(self, where, gets, calls, own, defaults):
         """Note the Game.GetFormFromFile calls of one script. gets: [(line, function, [ID, plugin name], cast, asked)], and
-        calls: {lowercase name of an own function: [(line, [arguments])]}. An argument is its constant, None or Passed.
-        When a function passes its parameter on, the calls of that function are looked up instead, one level deep. asked
-        says that the function tests something first. Then, or when it makes several lookups, a wrong ID is a note."""
+        calls: {lowercase name of an own function: [(file, line, [arguments], whether one is given by name)]}. An argument
+        is its constant, None or Passed. When a function passes its parameter on, the calls of that function are looked up
+        instead, one level deep. A parameter that a call leaves out takes its default, from defaults: {function: [each
+        parameter's]}. After an argument given by name, which ones are left out isn't worked out. asked says that the
+        function tests something first. Then, or when it makes several lookups, a wrong ID is a note."""
         for line, fn, values, cast, asked in gets:
             passed = [w for w, v in zip(("ID", "plugin name"), values) if isinstance(v, Passed)]
-            given = [(at, [args[v.at] if isinstance(v, Passed) and v.at < len(args) else v for v in values])
-                     for at, args in calls.get(fn.lower(), [])] if passed else []
-            if not any(isinstance(form_id, int) and isinstance(plugin, str) for _, (form_id, plugin) in given):
+            given = []
+            for file, at, args, named in calls.get(fn.lower(), []) if passed else []:
+                args = args + ([] if named else defaults.get(fn.lower(), [])[len(args):])
+                given.append((file, at, [args[v.at] if isinstance(v, Passed) and v.at < len(args) else v for v in values]))
+            if not any(isinstance(form_id, int) and isinstance(plugin, str) for *_, (form_id, plugin) in given):
                 self.form_call(where, line, *values, cast, own)
                 continue
             sure = not asked and sum(g[1].lower() == fn.lower() for g in gets) == 1
-            for at, given_values in given:
-                self.form_call(where, at, *given_values, cast, own, fn, sure)
+            for file, at, given_values in given:
+                self.form_call(file, at, *given_values, cast, own, fn, sure)
             form_id, plugin = (None if isinstance(v, Passed) else v for v in values)
             what = "ID and plugin name are parameters" if len(passed) > 1 else f"{passed[0]} is a parameter"
             self.forms_skipped.append({"file": where, "line": line, "form_id": form_id, "plugin": plugin, "reason":
-                                       f"its {what} of {fn}, so only the calls of {fn} in this script were looked up"})
+                                       f"its {what} of {fn}, so only the calls of {fn} in this script and in the checked "
+                                       "scripts that extend it were looked up"})
 
     def form_call(self, where, line, form_id, plugin, cast, own, through="", sure=True):
         """Note one Game.GetFormFromFile call to look up. form_id and plugin are constants, or anything else when they
@@ -1231,6 +1265,7 @@ class Checker:
 
     def look_up_forms(self, plugins):
         """(findings, errors) for the noted calls. Each plugin is read once."""
+        self.judge_forms()
         wanted, found, findings, errors = {}, {}, [], []
         for row, *_ in self.form_calls:
             wanted.setdefault(row["plugin"].lower(), (row["plugin"], set()))[1].add(row["form_id"])
@@ -1311,24 +1346,24 @@ class Checker:
         own = (info["name"] or os.path.splitext(os.path.basename(path))[0], info["extends"])
         findings, known = [], self if self.library is None else self.known
         if self.forms:
-            constants, gets, own_calls = pscread.read_constants(text), [], {}
+            constants, gets, own_calls, outside = pscread.read_constants(text), [], {}, {}
             for c in info["calls"]:
                 values = [Passed(c["params"][x.lower()]) if x.lower() in c["params"]
                           else constants.get(x.lower(), pscread.literal(x)) for x in c["args"]]
-                if c["name"].lower() in info["own"] and (c["target"] == ("self", "") or c["target"][0] == "var"
-                                                         and c["target"][1].lower() == own[0].lower()):
-                    # The parameters a call leaves out take their defaults. After an argument given by name, which
-                    # ones it leaves out isn't worked out.
-                    named = any(re.match(rf"{pscread.IDENT}\s*=(?!=)", x) for x in c["args"])
-                    rest = [] if named else info["defaults"].get(c["name"].lower(), [])[len(values):]
-                    own_calls.setdefault(c["name"].lower(), []).append((c["line"], values + rest))
+                named = any(re.match(rf"{pscread.IDENT}\s*=(?!=)", x) for x in c["args"])
+                if c["name"].lower() in info["own"]:
+                    if c["target"] == ("self", "") or c["target"][0] == "var" and c["target"][1].lower() == own[0].lower():
+                        own_calls.setdefault(c["name"].lower(), []).append((c["line"], values, named))
+                elif c["target"] == ("self", ""):
+                    outside.setdefault(c["name"].lower(), []).append((c["line"], values, named))
                 imported = c["target"] == ("self", "") and "game" in {s.lower() for s in info["imports"]}
                 on_game = c["target"][0] == "var" and c["target"][1].lower() == "game"
                 if c["name"].lower() == "getformfromfile" and (on_game or imported) and len(c["args"]) == 2:
                     gets.append((c["line"], c["function"], values, c["as"], c["asked"]))
                 if c["name"].lower() == "castas" and "castas" not in info["own"] and len(values) == 1:
                     self.cast_as_call(path, c["line"], values[0])
-            self.form_calls_of(path, gets, own_calls, own)
+            self.form_scripts.append({"where": path, "own": own, "compiled": False, "names": info["own"], "gets": gets,
+                                      "calls": own_calls, "outside": outside, "defaults": info["defaults"]})
         for c in info["calls"]:
             kind, val = c["target"]
             if kind == "self" and c["target"] == ("self", "") and c["name"].lower() not in info["own"]:
@@ -1355,7 +1390,7 @@ class Checker:
         for obj in pex["objects"]:
             own = (obj["name"], obj["extends"])
             own_fns = {f["name"].lower() for f in obj["functions"]}
-            gets, own_calls = [], {}
+            gets, own_calls, outside = [], {}, {}
             for fn in obj["functions"]:
                 types = {k.lower(): v for k, v in list(obj["properties"].items()) + list(obj["variables"].items())}
                 types.update({n.lower(): t for n, t in fn["params"] + fn["locals"]})
@@ -1380,7 +1415,7 @@ class Checker:
                               else obj["constants"].get(v.lower(), (k, None))[1] for k, v in args[3:]] if self.forms else []
                     if op == "callstatic":
                         if args[0][1].lower() == own[0].lower() and args[1][1].lower() in own_fns:
-                            own_calls.setdefault(args[1][1].lower(), []).append((where_line, values))
+                            own_calls.setdefault(args[1][1].lower(), []).append((where_line, values, False))
                             continue  # the script's own global function
                         name, on = args[1][1], args[0][1]
                     elif op == "callparent":
@@ -1389,9 +1424,10 @@ class Checker:
                         name, target = args[0][1], args[1]
                         if target[0] == "ident" and target[1].lower() == "self":
                             if name.lower() in own_fns:
-                                own_calls.setdefault(name.lower(), []).append((where_line, values))
+                                own_calls.setdefault(name.lower(), []).append((where_line, values, False))
                                 continue
                             on = own[0]
+                            outside.setdefault(name.lower(), []).append((where_line, values, False))
                         else:
                             on = types.get(target[1].lower(), "") if target[0] == "ident" else ""
                     if (self.forms and op == "callstatic" and len(args) == 5
@@ -1407,7 +1443,9 @@ class Checker:
                     passed = len(args) - (2 if op == "callparent" else 3)  # after the name, object and result
                     if self.library is not None:
                         self.library_call(path, where_line, chain, name, passed, own[0])
-            self.form_calls_of(path, gets, own_calls, own)
+            if self.forms:
+                self.form_scripts.append({"where": path, "own": own, "compiled": True, "names": own_fns, "gets": gets,
+                                          "calls": own_calls, "outside": outside, "defaults": {}})
         return findings
 
     def check_path(self, path):

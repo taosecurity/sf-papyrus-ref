@@ -120,7 +120,7 @@ class Forms(unittest.TestCase):
                                  [(27, "SfprFull.esm", "Fetch"), (28, "SfprFull.esm", "Fetch"),
                                   (29, "SfprFull.esm", "Fetch"), (31, "SfprBase.esm", "FetchIn"),
                                   (32, "SfprBase.esm", "FetchIn"), (35, "SfprFull.esm", "Pick")])
-                only = "so only the calls of {0} in this script were looked up"
+                only = "so only the calls of {0} in this script and in the checked scripts that extend it were looked up"
                 self.assertEqual(sorted((x["line"], x["reason"]) for x in doc["forms_not_checked"]),
                                  [(11, "its ID is a parameter of Fetch, " + only.format("Fetch")),
                                   (14, "its ID and plugin name are parameters of FetchIn, " + only.format("FetchIn")),
@@ -215,6 +215,29 @@ class Forms(unittest.TestCase):
             (7, 'Game.GetFormFromFile(0x0008FF, "SfprFull.esm")'),
             (8, 'Game.GetFormFromFile(0x0008FE, "SfprBase.esm")')])
         self.assertIn(9, [x["line"] for x in doc["forms_not_checked"]])
+
+    def test_calls_from_scripts_that_extend_the_wrappers_script(self):
+        names = ("SfprBaseFetch", "SfprMidFetch", "SfprChildFetch")
+        files = {ext: [os.path.join(FIXTURES, n + ext) for n in names] for ext in (".psc", ".pex")}
+        child = [(8, "0x000999"), (9, "0x0008FF"), (10, "0x0008FD")]
+
+        def looked(*paths):
+            _, out, _ = run(*paths, "--forms", "--data", self.data, "--json")
+            doc = json.loads(out)
+            return sorted((x["line"], x["call"].split("(")[1].split(",")[0]) for x in doc["findings"]), doc
+
+        for ext, given in files.items():
+            with self.subTest(ext):
+                rows, doc = looked(*given)
+                self.assertEqual(rows, child)
+                self.assertEqual({x["file"] for x in doc["findings"]}, {given[2]})
+                self.assertTrue(all(x["message"].endswith("(called through Fetch)") for x in doc["findings"]))
+        with self.subTest("both kinds count once, as the source"):
+            rows, doc = looked(*files[".pex"], *files[".psc"])
+            self.assertEqual(rows, child)
+            self.assertEqual({x["file"] for x in doc["findings"]}, {files[".psc"][2]})
+        with self.subTest("a parent that is not checked"):
+            self.assertEqual(looked(files[".psc"][0], files[".psc"][2])[0], [])
 
     def test_a_comparison_does_not_change_a_parameter(self):
         path = os.path.join(self.tmp.name, "SfprUser.psc")
