@@ -264,6 +264,20 @@ class Library(unittest.TestCase):
                 self.assertEqual(self.found("--allow", one)[::2], (0, []))
             self.assertEqual(self.found("--allow", "SfprThing.Gone")[0], 1)
 
+    def test_the_parameter_that_was_not_given_is_named(self):
+        write(self.lib, {"SfprMore.psc": "Scriptname SfprMore Native Hidden\n"
+                                         "Function Two(int a, int b, int c = 3) native global\n"})
+        write(self.user, {"SfprUser.psc": "Scriptname SfprUser\nFunction Go()\n  SfprLib.Extra(b = \"y\")\n"
+                                          "  SfprMore.Two()\n  SfprMore.Two(c = 1, b = 2)\n  SfprMore.Two(1, 2, 3, 4)\n"
+                                          "  SfprMore.Two(1)\nEndFunction\n"})
+        _, doc, _ = self.found()
+        self.assertEqual([x["message"].partition(":")[0] for x in doc["findings"]], [
+            "SfprLib.Extra is called with 1 argument(s), and none for a; the library's version takes 1 to 2",
+            "SfprMore.Two is called with 0 argument(s), and none for a, b; the library's version takes 2 to 3",
+            "SfprMore.Two is called with 2 argument(s), and none for a; the library's version takes 2 to 3",
+            "SfprMore.Two is called with 4 argument(s); the library's version takes 2 to 3",
+            "SfprMore.Two is called with 1 argument(s), and none for b; the library's version takes 2 to 3"])
+
     def test_no_scripts_in_library(self):
         empty = os.path.join(self.tmp.name, "empty")
         os.makedirs(empty)

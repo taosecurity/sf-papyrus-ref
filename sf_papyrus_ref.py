@@ -915,9 +915,10 @@ def params_problem(params, args):
     wrong = [v for k, v in named.items() if k not in names]
     if wrong:
         return f"names a parameter the library's version doesn't have ({', '.join(wrong)})"
-    short = any(d is False and i >= given and names[i] not in named for i, (_, d) in enumerate(params))
+    short = [n for i, (n, d) in enumerate(params) if d is False and i >= given and names[i] not in named]
     if len(args) > total or short:
-        return f"is called with {len(args)} argument(s); the library's version takes {takes}"
+        none = f", and none for {', '.join(short)}" if short else ""
+        return f"is called with {len(args)} argument(s){none}; the library's version takes {takes}"
     return ""
 
 
