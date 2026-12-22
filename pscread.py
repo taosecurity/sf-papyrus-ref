@@ -279,13 +279,14 @@ def read_constants(text):
 
 def read_calls(text):
     """The script's name, parent and every call it makes:
-    {'name', 'extends', 'own': {lowercase names declared here}, 'imports': [Import lines], 'calls': [call]}.
+    {'name', 'extends', 'own': {lowercase names declared here}, 'imports': [Import lines], 'calls': [call],
+    'defaults': {lowercase function name: [the literal default of each parameter, or None]}}.
     Each call: {'line', 'function': the function or event it is in, 'name', 'args': [argument texts], 'target':
     ('static'|'var'|'cast'|'self'|'parent'|'unknown', text), 'loop': bool, 'types': {variable -> type} in scope,
     'as': the type its result is cast to on the spot, or "", 'params': {lowercase name: position} of the parameters that
     the function it is in never changes (none for a function that the script has twice, as in a state), 'asked': whether
     the function tests anything before it, with If, While, && or ||}."""
-    info = {"name": "", "extends": "", "own": set(), "imports": [], "calls": []}
+    info = {"name": "", "extends": "", "own": set(), "imports": [], "calls": [], "defaults": {}}
     script_vars, fn_vars = {}, {}
     depth = 0
     strings = []
@@ -346,6 +347,11 @@ def read_calls(text):
                     fn_vars[pm.group("name").lower()] = pm.group("type")
                     fn_params[pm.group("name").lower()] = at
             asked = False
+            texts = iter(strings[here:after])
+            defaults = info["defaults"][fn_name.lower()] = []  # each parameter's literal default, or None
+            for p in params.split(","):
+                value = re.sub('""', lambda _: next(texts), p).partition("=")[2]
+                defaults.append(literal(value))
             if twice is not None:
                 fn_params.clear()
             continue

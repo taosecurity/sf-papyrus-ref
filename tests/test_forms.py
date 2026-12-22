@@ -197,6 +197,25 @@ class Forms(unittest.TestCase):
         _, doc, rows, _ = self.look(path)
         self.assertEqual((rows, [x["line"] for x in doc["forms_not_checked"]]), ([], [6, 10]))
 
+    def test_a_parameter_left_out_takes_its_default(self):
+        path = os.path.join(self.tmp.name, "SfprDefault.psc")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write('Scriptname SfprDefault extends Quest\n'
+                    'Form Function Fetch(Int aiID = 0x8FF, String asPlugin = "SfprFull.esm", Int aiMore = 1)\n'
+                    '  Return Game.GetFormFromFile(aiID, asPlugin)\nEndFunction\n'
+                    'Function Go()\n'
+                    '  Fetch(0x999)\n'                             # 6: the plugin name's default
+                    '  Fetch()\n'                                  # 7: both defaults
+                    '  Fetch(0x8FE, "SfprBase.esm")\n'             # 8: what is given wins
+                    '  Fetch(aiMore = 2)\n'                        # 9: named: not worked out
+                    'EndFunction\n')
+        code, doc, rows, _ = self.look(path)
+        self.assertEqual([(x["line"], x["call"]) for x in doc["findings"]], [
+            (6, 'Game.GetFormFromFile(0x000999, "SfprFull.esm")'),
+            (7, 'Game.GetFormFromFile(0x0008FF, "SfprFull.esm")'),
+            (8, 'Game.GetFormFromFile(0x0008FE, "SfprBase.esm")')])
+        self.assertIn(9, [x["line"] for x in doc["forms_not_checked"]])
+
     def test_a_comparison_does_not_change_a_parameter(self):
         path = os.path.join(self.tmp.name, "SfprUser.psc")
         with open(path, "w", encoding="utf-8") as f:

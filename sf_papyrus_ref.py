@@ -1317,7 +1317,11 @@ class Checker:
                           else constants.get(x.lower(), pscread.literal(x)) for x in c["args"]]
                 if c["name"].lower() in info["own"] and (c["target"] == ("self", "") or c["target"][0] == "var"
                                                          and c["target"][1].lower() == own[0].lower()):
-                    own_calls.setdefault(c["name"].lower(), []).append((c["line"], values))
+                    # The parameters a call leaves out take their defaults. After an argument given by name, which
+                    # ones it leaves out isn't worked out.
+                    named = any(re.match(rf"{pscread.IDENT}\s*=(?!=)", x) for x in c["args"])
+                    rest = [] if named else info["defaults"].get(c["name"].lower(), [])[len(values):]
+                    own_calls.setdefault(c["name"].lower(), []).append((c["line"], values + rest))
                 imported = c["target"] == ("self", "") and "game" in {s.lower() for s in info["imports"]}
                 on_game = c["target"][0] == "var" and c["target"][1].lower() == "game"
                 if c["name"].lower() == "getformfromfile" and (on_game or imported) and len(c["args"]) == 2:
