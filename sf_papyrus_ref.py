@@ -1607,7 +1607,9 @@ def cmd_callers(ref, a):
     declarer, note, broken = "", "", []
     if a.quest is not None:
         broken = [f"{rel}:{why}" for rel, text in texts if (why := pscread.unreadable(text))]
-        rows = find_quest_uses(texts, name)
+        unread = {x.partition(":")[0].replace("\\", "/") for x in broken}
+        rows = [r for r in find_quest_uses(texts, name)  # its use may be in the part that can't be read
+                if not (r["use"] == "declaration only" and r["file"] in unread)]
     else:
         # The sources searched come first; the build-local cache only fills in parents a mod's folder lacks.
         local = Local(None, use=False)

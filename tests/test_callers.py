@@ -174,6 +174,10 @@ class Callers(unittest.TestCase):
                 self.assertIn("Error: " + want, err)
             code, out, _ = run("--quest", "SfprQuest01", "--sources", folder, "--no-local", "--json")
             self.assertEqual((code, len(json.loads(out)["errors"])), (2, 3))
+            # The use may be in the part that can't be read, so such a script isn't said never to use the quest.
+            with open(os.path.join(folder, "SfprGood.psc"), "a", encoding="utf-8") as f:
+                f.write("Struct SfprPair\nFunction Go()\n  SfprQuest01.Stop()\nEndFunction\n")
+            self.assertNotIn("never uses it", run("--quest", "SfprQuest01", "--sources", folder, "--no-local")[1])
 
     def test_a_struct_member_is_not_a_use_of_a_quest(self):
         with tempfile.TemporaryDirectory() as folder:
