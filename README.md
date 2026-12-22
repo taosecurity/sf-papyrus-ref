@@ -320,7 +320,9 @@ It looked up 3 GetFormFromFile calls in 1 plugin; 0 calls could not be checked.
 
 An ID or plugin name that a function of your script takes as a parameter is looked up at each call of that function, when the function doesn't change the parameter and the script has only one function of that name.
 
-The calls are those in the same script, and those made without an object (or through `Self.`) in a checked script that extends it and has no function of that name of its own. Every script in the line of parents between the two must be among the ones being checked. This follows one level only. A parameter that a call leaves out takes its default, when that is a literal; after an argument given by name, no default is filled in. A `.pex` keeps no defaults, so when a `.psc` calls a function that was read from a `.pex`, a call that leaves the ID or the plugin name out is listed as not checked. The function's own line is still listed as not checked, because another script can call it too.
+The calls are those in the same script, and those made without an object (or through `Self.`) in a checked script that extends it and has no function of that name of its own. Every script in the line of parents between the two must be among the ones being checked. This follows one level only. The function's own line is still listed as not checked, because another script can call it too.
+
+A parameter that a call leaves out takes its default, when that is a literal; after an argument given by name, no default is filled in. A `.pex` keeps no defaults, so when a `.psc` calls a function that was read from a `.pex`, a call that leaves the ID or the plugin name out is listed as not checked.
 
 When such a function tests anything before the lookup (with `If`, `While`, `&&` or `||`), or has more than one lookup, a wrong ID is a `note:`, not an error: the function may not make that lookup at that call. The note says what would be wrong.
 
