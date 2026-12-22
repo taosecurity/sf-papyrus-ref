@@ -154,6 +154,8 @@ class Forms(unittest.TestCase):
             f.write("Scriptname SfprOther extends Quest\n")
         path = self.script('  CastAs("sfprother")')
         self.assertEqual([x["found"] for x in self.look(path)[1]["cast_as"]], [False])
+        self.assertIn("It looked for the scripts that 1 CastAs call names; 0 calls could not be checked.",
+                      run(path, "--forms", "--data", self.data)[1])
         _, out, _ = run(path, "--forms", "--data", self.data, "--library", lib, "--json")
         self.assertEqual([x["found"] for x in json.loads(out)["cast_as"]], [True])
 

@@ -1486,7 +1486,7 @@ def cmd_check(ref, a):
                   f"{many(len(ch.forms_skipped), 'call')} could not be checked.")
             named = [x for x in ch.cast_as if x["script"] is not None]
             if ch.cast_as:
-                print(f"It looked for the scripts that {many(len(named), 'CastAs call')} name; "
+                print(f"It looked for the scripts that {many(len(named), 'CastAs call')} name{'s' * (len(named) == 1)}; "
                       f"{many(len(ch.cast_as) - len(named), 'call')} could not be checked.")
             lost = sorted({x["script"].lower(): x["script"] for x in named if not x["found"]}.values())
             if lost:
