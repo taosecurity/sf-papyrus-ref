@@ -231,6 +231,19 @@ class Callers(unittest.TestCase):
         self.assertEqual([(r["line"], r["source"]) for r in j["results"]],
                          [(5, "SetReady(1) ; see C:\\Mods\\"), (7, "SetReady( \\ 2) ; see C:\\Mods\\")])
 
+    def test_show_source_stops_at_a_block_comment_after_a_call(self):
+        """The rest of the comment isn't part of the call. A comment inside the call's line doesn't cut it short."""
+        src = os.path.join(self.tmp.name, "blocks")
+        os.makedirs(src)
+        with open(os.path.join(src, "SfprBlock.psc"), "w", encoding="utf-8") as f:
+            f.write("Scriptname SfprBlock extends Quest\nFunction SetReady(int a)\nEndFunction\nFunction Go()\n"
+                    "  SetReady(1) ;/ a block comment \\\n  that goes on \\\n  to here /;\n"
+                    "  SetReady(2) ;/ and one\n  without them /;\n"
+                    "  SetReady( ;/ why\n  so /; 3)\nEndFunction\n")
+        _, j = self.rows("SetReady", "--show-source", sources=src)
+        self.assertEqual([r["source"] for r in j["results"]],
+                         ["SetReady(1) ;/ a block comment \\", "SetReady(2) ;/ and one", "SetReady( ;/ why so /; 3)"])
+
     def test_quest_call_through_two_casts(self):
         src = os.path.join(self.tmp.name, "casts")
         os.makedirs(src)

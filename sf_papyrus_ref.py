@@ -1513,11 +1513,15 @@ def cmd_check(ref, a):
 
 def source_line(lines, code, num):
     """The physical line `num` of a source, with the lines a trailing backslash joins to it. code is the same lines
-    without comments: a backslash at the end of a comment joins nothing."""
+    without comments: a backslash at the end of a comment joins nothing. Lines at the end that hold comment only, the
+    rest of a block comment that starts after the call, are left off."""
     out = lines[num - 1:num]
     while num < len(code) and code[num - 1].rstrip().endswith("\\"):
         out.append(lines[num])
         num += 1
+    while len(out) > 1 and not code[num - 1].strip(" \t\\"):
+        out.pop()
+        num -= 1
     return " ".join(x.strip() for x in out)
 
 
