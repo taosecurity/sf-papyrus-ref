@@ -209,7 +209,7 @@ It matches the quest's EditorID as a property or variable name. A script can hol
 - A name inside a string, such as `CallFunction("Name")`, is never a call.
 - It prints no source lines unless you add `--show-source`. Those lines are the script author's text: keep them on your PC.
 - `--json` gives every result with `count`, `scripts_found`, `name_only` and `errors`.
-- A script with a `Struct` that has no `EndStruct` is named in an error after the results, and `callers` ends with exit code 2. With `--quest`, nothing is said about it.
+- A script that can't be read (a `Struct` line without a readable name, a `Struct` with no `EndStruct`, or a `;/` comment that is never closed) is named in an error after the results, and `callers` ends with exit code 2, also with `--quest`.
 
 ## html: browse your Creation Kit's scripts as a website
 
@@ -275,7 +275,7 @@ The Example above shows its output on the bundled test script.
 - `--json` writes the findings for a script or a build step.
 - A finding marked `[name only]` was matched by its name alone, because the tool could not tell the object's type. Run `build-local` for exact matches. `--strict` also reports names that only some scripts flag.
 - It is a light reader, not a compiler. The Papyrus compiler stays the final judge of whether a script is correct.
-- A `.psc` script with a `Struct` that has no `EndStruct` can't be read. `check` says so with the file and the line, gives no findings for that script and ends with exit code 2.
+- A `.psc` script with a `Struct` line without a readable name, a `Struct` with no `EndStruct`, or a `;/` comment that is never closed can't be read. `check` says so with the file and the line, gives no findings for that script and ends with exit code 2.
 
 ## check --library: will my script work with that version of a library?
 
@@ -327,7 +327,7 @@ When such a function tests anything before the lookup (with `If`, `While`, `&&` 
 The limits:
 
 - **An ID that lands on another real record passes, unless the cast rules that record out.** A large plugin holds millions of placed references, so a small typo often lands on one. `--json` lists each looked-up record's type (`record_type`), so you can see what you got.
-- Only an ID and plugin name that are constants in the script are looked up: a literal, a `Const` variable or property, or (in `.psc`) an `AutoReadOnly` property. A sum, or (in `.pex`) an `AutoReadOnly` property, is listed as not checked. So is an ID that goes through two functions or through a function that changes it. Calls of such a function in other scripts aren't looked up.
+- Only an ID and plugin name that are constants in the script are looked up: a literal, a `Const` variable or property, or (in `.psc`) an `AutoReadOnly` property. A sum, or (in `.pex`) an `AutoReadOnly` property, is listed as not checked. So is an ID that goes through two functions or through a function that changes it. A call through a variable of the script's own type (`akOther.Fetch(0x999)`) isn't looked up and gets no note of its own. Calls of such a function in other scripts aren't looked up.
 - In a `.psc`, an ID in brackets of its own (`(0x800)`), an argument given by name (`aiFormID = 0x800`) and a constant written with `Self.` are listed as not checked too, with the reason "not a constant". Write the ID or the constant's name plainly to have it looked up.
 - A property value set in the plugin, over the script's default, isn't seen.
 - A plugin that isn't in the folder, or a plugin it needs that isn't, is listed as not checked, not as an error.
@@ -362,7 +362,7 @@ The agent then has five read-only tools: `papyrus_lookup`, `papyrus_script`, `pa
 | `callers <Name or Script.Name> \| --quest <EditorID> [--sources <path>] [--show-source]` | What calls a function or uses a quest in your own sources | 0 some, 1 none |
 | `mcp` | Read-only MCP server on stdin and stdout | 0 when the client closes it |
 
-Exit code 2 always means a problem with the input: a bad option, a file that could not be read, or no sources found. `check` and `callers` can print results before they end with 2. `build-local` and `html` only warn about a script with a `Struct` that has no `EndStruct`, and go on.
+Exit code 2 always means a problem with the input: a bad option, a file that could not be read, or no sources found. `check` and `callers` can print results before they end with 2. `build-local` and `html` only warn about a script that can't be read (see `check` above), and go on.
 
 Every command takes `--json`, `--quiet` (no byline), `--verbose`, `--log <file>`, `--cache <file>`, `--no-local` and `--data <file>` (another name list; with `check --forms`, `--data <folder>` is the plugins' folder instead). `--version` shows the version and credits.
 
