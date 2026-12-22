@@ -155,6 +155,19 @@ class Forms(unittest.TestCase):
         self.assertEqual([x["line"] for x in doc["findings"]], [5])
         self.assertEqual(rows[0][0], "form-not-placed")
 
+    def test_a_cast_after_brackets_around_the_call(self):
+        """(Game.GetFormFromFile(...)) as Type is the same cast; Name(Game.GetFormFromFile(...)) as Type casts what
+        Name returns, and a sum in the brackets is no single call."""
+        call = 'Game.GetFormFromFile(0x802, "SfprFull.esm")'
+        path = self.script(f"  x = ({call}) as ObjectReference", f"  x = (( {call} ) ) As ObjectReference",
+                           f"  If ({call}) as ObjectReference", "  EndIf",
+                           f"  x = Owner({call}) as ObjectReference", f"  x = (Owner({call})) as ObjectReference",
+                           f"  x = (1 + {call}) as ObjectReference", f"  x = ({call} == None) as ObjectReference",
+                           f"  x = ({call})")
+        _, doc, rows, _ = self.look(path)
+        self.assertEqual([(x["line"], x["rule"]) for x in doc["findings"]], [(n, "form-not-placed") for n in (3, 4, 5)])
+        self.assertEqual(len(doc["forms_looked_up"]), 8)
+
     def test_casts_to_scripts_that_extend_objectreference(self):
         with open(os.path.join(self.tmp.name, "SfprRef.psc"), "w", encoding="utf-8") as f:
             f.write("Scriptname SfprRef extends ObjectReference\n")

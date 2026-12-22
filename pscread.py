@@ -324,7 +324,13 @@ def read_calls(text):
                 target = ("self", "")
             texts = iter(strings[here + line[:cm.end()].count('""'):after])
             args = [re.sub('""', lambda _: next(texts), x) for x in split_args(line[cm.end():])]
-            cast = re.match(rf"(?i)\s*as\s+({TYPE})", split_params(line[cm.end() - 1:])[1])
+            before, after_call = line[:cm.start()].rstrip(), split_params(line[cm.end() - 1:])[1]
+            while before.endswith("(") and after_call.lstrip().startswith(")"):  # (Name(...)) as Type
+                close = len(line) - len(after_call.lstrip())
+                if closes_arguments(line, close):  # Other(Name(...)) as Type: the cast is of what Other returns
+                    break
+                before, after_call = before[:-1].rstrip(), line[close + 1:]
+            cast = re.match(rf"(?i)\s*as\s+({TYPE})", after_call)
             info["calls"].append({"line": num, "function": fn_name, "name": name, "target": target, "loop": depth > 0,
                                   "types": {**script_vars, **fn_vars}, "args": args,
                                   "as": cast.group(1) if cast else ""})
