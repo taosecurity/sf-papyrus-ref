@@ -27,7 +27,8 @@ check also takes --allow Script.Name (never report it), --creations (DebugOnly i
 check --library <folder> also holds your calls against one version of another author's script library (its .psc or
 .pex files): a missing function or other parameters is an error. It compares argument counts and names, not types.
 check --forms --data <folder> also looks up each constant ID given to Game.GetFormFromFile in the plugin it names, in
-the game's Data folder: an ID that isn't there, or isn't a placed reference when it is cast to one, is an error.
+the game's Data folder: an ID that isn't there, is deleted, or can't be the type it is cast to is an error. It also
+lists the script names given to CastAs that no known script has (no error).
 callers also takes --sources <folder or zip> and --show-source (print each source line too).
 
 The shipped list holds names, flags and links to the official Creation Kit wiki only. It never guesses: a name
@@ -50,7 +51,7 @@ import sys
 import unicodedata
 import zipfile
 
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 AUTHOR = "Richard Bejtlich"
 LICENSE = "MIT"
 URL = "https://github.com/taosecurity/sf-papyrus-ref"
@@ -1701,7 +1702,9 @@ MCP_TOOLS = [
                     "(warnings; errors when creations=true, for console players, except Debug.Trace, Debug.Notification and Debug.MessageBox) and Latent calls inside loops. "
                     "With library, also report calls that don't fit that version of another author's script "
                     "library. With forms_data, also look up the constant IDs given to Game.GetFormFromFile in the "
-                    "plugins they name. Read-only.",
+                    "plugins they name (missing, deleted or the wrong type for the cast), and list in cast_as "
+                    "the CastAs script names, with found=false for a name no known script has (not an error). "
+                    "Read-only.",
      "inputSchema": {"type": "object", "properties": {
          "paths": {"type": "array", "items": {"type": "string"}, "minItems": 1},
          "allow": {"type": "array", "items": {"type": "string"},
@@ -1967,8 +1970,9 @@ def parser():
                    help="also report calls that are missing from this version of another author's script library "
                         "(a folder of its .psc or .pex files), or pass other parameters than it takes")
     p.add_argument("--forms", action="store_true",
-                   help="also look up the constant IDs given to Game.GetFormFromFile in the plugins they name; needs "
-                        "--data with the folder that holds the plugins (the game's Data folder)")
+                   help="also look up the constant IDs given to Game.GetFormFromFile in the plugins they name (missing, "
+                        "deleted or the wrong type for the cast) and list CastAs script names no known script has; "
+                        "needs --data with the folder that holds the plugins (the game's Data folder)")
     p = sub.add_parser("callers", parents=[common],
                        help="find what calls a function, or uses a quest, in your own Creation Kit script sources")
     p.add_argument("name", nargs="?", help="Name or Script.Name, for example SetStage or Quest.SetStage")

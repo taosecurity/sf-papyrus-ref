@@ -23,6 +23,21 @@
 - **`callers --quest`: a call through two casts, `((MyQuest01 as Quest) as MyRoles).SetReady()`, is listed as a call.** 0.3.0 lists it as a mention of the quest.
 - **`html`: the site's list of commands now has `callers`, and `check --library` and `check --forms`.** The list in sites made with 0.3.0 lacks them.
 
+### Example
+
+The script and the plugin here are made up. `MyMod.esm` holds a placed reference at 0x801, a deleted record at 0x803 and nothing at 0x999.
+
+    > sf-papyrus-ref check Forms --forms --data Data
+    sf-papyrus-ref 0.4.0 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
+    Forms\MyForms.psc:3: error: Game.GetFormFromFile(0x000803, "MyMod.esm") names a deleted record: MyMod.esm marks that MISC record as deleted
+    Forms\MyForms.psc:4: error: Game.GetFormFromFile(0x000801, "MyMod.esm") as Quest gives None: that ID holds record type REFR, not QUST
+    Forms\MyForms.psc:5: error: Game.GetFormFromFile(0x000999, "MyMod.esm") returns None: MyMod.esm has no record with that ID (called through Fetch)
+    Forms\MyForms.psc:10: note: this GetFormFromFile call was not checked: its ID is a parameter of Fetch, so only the calls of Fetch in this script were looked up
+    It checked 1 file and found 3 errors and 0 warnings.
+    It looked up 3 GetFormFromFile calls in 1 plugin; 1 call could not be checked.
+    It looked for the scripts that 2 CastAs calls name; 0 calls could not be checked.
+    No script of these names was found among the scripts checked, the official list, your build-local cache and a --library folder (another mod's or a DLC's scripts belong here; otherwise check the spelling): OtherMod:Helper.
+
 ## 0.3.0 (2026-12-22)
 
 ### What's new
