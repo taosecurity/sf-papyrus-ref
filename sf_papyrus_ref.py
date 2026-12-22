@@ -989,9 +989,12 @@ BUILT_IN_TYPES = {"bool", "int", "float", "string", "var"}
 
 
 def casts_after(code, i, types):
-    """(types, value): what the result of the call at code[i] is cast to on the spot, in order, and what holds it then."""
+    """(types, value): what the result of the call at code[i] is cast to on the spot, in order, and what holds it then:
+    a temp of the compiler's, or None when it went into a variable of the script."""
     casts, value = [], code[i][1][2]
     for op, operands in code[i + 1:]:  # each cast of the result, then of that
+        if not str(value[1]).lower().startswith("::temp"):
+            return casts, None  # as an optimized .pex does; what follows is a later statement's
         if op != "cast" or operands[1] != value:
             break
         value = operands[0]

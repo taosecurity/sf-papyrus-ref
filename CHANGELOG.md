@@ -16,6 +16,7 @@ A script that passed 0.4.0 can get an error from 0.4.1, because more of it is ch
 - **`check --forms` follows a wrapper function's calls from checked scripts that extend its script.** The call is one without an object, or through `Self.`, in a script that has no function of that name of its own. 0.4.0 has this gap: it looks up only the calls in the function's own script.
 - **`check --forms` judges each cast in a chain.** 0.4.0 has this bug: it checks the first cast only, so `(Game.GetFormFromFile(...) as Form) as Quest` passes on a record that is no quest.
 - **`check --forms` checks a cast of what a wrapper function returns, such as `Fetch(0x802) as Quest`,** when the function's one `Return` is the lookup itself and a wrong ID would be an error there. 0.4.0 has this gap: it passes such a cast without a note.
+- **`check --forms` no longer takes a later cast of a variable for a cast of the lookup in an optimized `.pex`** (one compiled with the compiler's `-optimize` option). In `Form found = Game.GetFormFromFile(...)` and then `Quest work = found as Quest`, the second line only tests what the form is. 0.4.0 has this bug: it reports that test as an error when the record is no quest, though not in the `.psc`.
 
 ### Example
 

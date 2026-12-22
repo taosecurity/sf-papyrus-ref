@@ -375,6 +375,15 @@ class Forms(unittest.TestCase):
                                   (12, "form-wrong-type", "quest")])
                 self.assertEqual((len(doc["forms_looked_up"]), doc["forms_not_checked"]), (8, []))
 
+    def test_a_later_cast_of_the_variable_that_keeps_the_form(self):
+        # An optimized .pex writes the lookup and its cast straight into the script's variable.
+        for ext in (".psc", ".pex"):
+            with self.subTest(ext):
+                code, doc, _, _ = self.look(os.path.join(FIXTURES, "SfprStore" + ext))
+                self.assertEqual([(x["line"], x["rule"]) for x in doc["findings"]], [(25, "form-wrong-type")])
+                self.assertEqual(sorted(x["line"] for x in doc["forms_looked_up"]), [18, 20, 22, 24, 25])
+                self.assertEqual(code, 1)
+
     def test_a_cast_of_what_a_wrapper_returns(self):
         """It is judged after the wrapper's own cast, when the wrapper's one Return is the lookup."""
         for ext in (".psc", ".pex"):
