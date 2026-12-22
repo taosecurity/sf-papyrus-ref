@@ -44,6 +44,7 @@ All folders, scripts and plugins here are made up.
 
 - **A call on a script in a namespace, such as `MyLib:Tools.Spawn()`, is now matched to that script.** `check` matched such a call by its name alone, and the pages from `html` didn't link it.
 - **A call written inside an array index, such as `Spots[Utility.RandomInt(0, 3)].Disable()`, is now read.** `check` and the pages from `html` saw only the call after the index.
+- **A call on an entry of an array that a function returns, such as `GetSpots()[0].Disable()`, is now read.** `check` missed it. It is matched by name.
 - **A call on what a function returns, such as `GetOwner(akRef as Actor).Reset()`, is no longer taken as a call on `Actor`.** `check` now matches it by name, and the pages from `html` don't link it.
 - **`check` with a `build-local` cache now sees the functions every script has, such as `CallFunction`, in a script without a parent.**
 

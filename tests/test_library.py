@@ -214,6 +214,14 @@ class Library(unittest.TestCase):
                         ref_mod.main(["check", self.user, "--cache", cache, "--json", "--quiet", *extra])
                     self.assertEqual([x["rule"] for x in json.loads(out.getvalue())["findings"]], [rule], extra)
 
+    def test_a_call_on_an_entry_of_a_returned_array_is_noted(self):
+        user = os.path.join(self.tmp.name, "arrays")
+        write(user, {"SfprArrays.psc": "Scriptname SfprArrays extends Quest\nFunction Go()\n"
+                                       "  GetThings()[0].Spin(1.0)\n  GetThings()[0].Halt()\nEndFunction\n"
+                                       "SfprThing[] Function GetThings()\nEndFunction\n"})
+        doc = json.loads(run(user, "--library", self.lib, "--json")[1])
+        self.assertEqual([(x["line"], x["call"]) for x in doc["not_typed"]], [(3, "Spin"), (4, "Halt")])
+
     def test_no_scripts_in_library(self):
         empty = os.path.join(self.tmp.name, "empty")
         os.makedirs(empty)

@@ -103,6 +103,13 @@ class Forms(unittest.TestCase):
                                   (13, "its ID is not a constant in this script"),
                                   (14, "SfprAbsent.esm is not in the --data folder")])
 
+    def test_allow_silences_the_lookups(self):
+        path = self.script('  Game.GetFormFromFile(0x000999, "SfprBase.esm")')
+        self.assertEqual(self.look(path)[0], 1)
+        code, out, _ = run(path, "--forms", "--data", self.data, "--allow", "Game.GetFormFromFile", "--json")
+        doc = json.loads(out)
+        self.assertEqual((code, doc["findings"], len(doc["forms_looked_up"])), (0, [], 1))
+
     def test_ids_by_plugin_kind(self):
         self.assertEqual(self.missing(("0x000801", "sfprbase.ESM"), ("0x000803", "SfprBase.esm")), [1])
         self.assertEqual(self.missing(("0x1234", "SfprMedium.esm"), ("0xFD071234", "SfprMedium.esm"),

@@ -172,7 +172,7 @@ def read_declarations(text):
 
 
 CALL_RE = re.compile(rf"(?:(?P<pre>(?:\bas\s+(?P<cast>{TYPE})\s*\)|(?<![\w:])(?P<obj>(?:{IDENT}:)*{IDENT})\s*"
-                     rf"(?P<idx>\[[^\[\]]*(?:\[[^\[\]]*\][^\[\]]*)*\])?|\))\s*\.\s*)|(?<![\w.]))(?P<name>{IDENT})\s*\(")
+                     rf"(?P<idx>\[[^\[\]]*(?:\[[^\[\]]*\][^\[\]]*)*\])?|[)\]])\s*\.\s*)|(?<![\w.]))(?P<name>{IDENT})\s*\(")
 
 
 def closes_arguments(line, close):
@@ -188,9 +188,11 @@ def closes_arguments(line, close):
 
 def find_calls(line):
     """Every match of CALL_RE on a line, with the calls written inside an array index (A[B.Name()].Other())."""
-    pos = 0
+    pos, seen = 0, set()
     while m := CALL_RE.search(line, pos):
-        yield m
+        if m.end() not in seen:  # after the calls inside an index, the search meets the call that follows it again
+            yield m
+            seen.add(m.end())
         pos = m.start("idx") + 1 if "(" in (m.group("idx") or "") else m.end()
 
 

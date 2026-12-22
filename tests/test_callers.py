@@ -208,6 +208,39 @@ class Callers(unittest.TestCase):
             self.assertIn("Search for SfprBase.Foo", out)
             self.assertNotIn("replaces", run("SfprBase.Foo", "--sources", folder, "--no-local")[1])
 
+    def test_calls_on_an_entry_of_an_array_that_has_no_name(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with open(os.path.join(folder, "SfprSpots.psc"), "w", encoding="utf-8") as f:
+                f.write("Scriptname SfprSpots extends Quest\nObjectReference[] Property Spots Auto\n"
+                        "Int[] Property Order Auto\nFunction Go(Form[] things)\n"
+                        "  GetSpots()[0].Disable()\n"                               # 5
+                        "  (things as ObjectReference[])[0].Disable()\n"            # 6
+                        "  Spots[Order[Order[0]]].Disable()\n"                      # 7
+                        "  Spots[Pick()].Disable()\n"                               # 8: once, with its type
+                        "  GetSpots()[Pick()].Disable()\n"                          # 9
+                        "EndFunction\nObjectReference[] Function GetSpots()\nEndFunction\n"
+                        "Int Function Pick()\nEndFunction\n")
+            self.assertEqual([(r[1], r[4]) for r in self.where("Disable", sources=folder)],
+                             [(5, "name only"), (6, "name only"), (7, "name only"), (8, "exact"), (9, "name only")])
+            self.assertEqual([r[1] for r in self.where("Pick", sources=folder)], [8, 9])
+
+    def test_a_script_without_a_parent_has_script_object_s_functions(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name, text in (("SfprAlone", "Function Go()\n  StartTimer(1)\n  Self.StartTimer(2)\nEndFunction\n"),
+                               ("SfprOwn", "Function StartTimer(float a, int b = 0)\nEndFunction\n")):
+                with open(os.path.join(folder, name + ".psc"), "w", encoding="utf-8") as f:
+                    f.write(f"Scriptname {name}\n{text}")
+            want = [("SfprAlone", 3, "Go", "ScriptObject.StartTimer", "exact"),
+                    ("SfprAlone", 4, "Go", "ScriptObject.StartTimer", "exact")]
+            for query in ("SfprAlone.StartTimer", "ScriptObject.StartTimer"):
+                self.assertEqual(self.where(query, sources=folder), want)
+            out = run("SfprAlone.StartTimer", "--sources", folder, "--no-local")[1]
+            self.assertIn("SfprAlone inherits StartTimer from ScriptObject", out)
+            self.assertIn("calls ScriptObject.StartTimer on SfprAlone", out)
+            self.assertNotIn("replaces", out)
+            out = run("SfprOwn.StartTimer", "--sources", folder, "--no-local")[1]
+            self.assertIn("SfprOwn.StartTimer replaces ScriptObject.StartTimer", out)
+
     def test_bad_arguments_exit_2(self):
         empty = os.path.join(self.tmp.name, "empty")
         os.makedirs(empty)

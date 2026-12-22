@@ -974,6 +974,11 @@ class Checker:
                 exists = True
         return flags, exists
 
+    def root_of(self, chain):
+        """[ScriptObject] for a chain whose last script is known and has no parent, which then has its functions."""
+        end = chain[-1].lower() if chain else ""
+        return ["ScriptObject"] if end in self.local.scripts and end != "scriptobject" else []
+
     def from_root(self, name):
         """The answer for a call that no script of a fully known type declares. Every script has ScriptObject's
         functions; any other name belongs to nothing known (another mod, SFSE)."""
@@ -1157,8 +1162,9 @@ class Checker:
                                                 "placed in the world")
             else:
                 continue
-            findings.append({"file": row["file"], "line": row["line"], "call": call, "rule": rule, "severity": "error",
-                             "confidence": "exact", "message": f"{call} {why}"})
+            if "game.getformfromfile" not in self.allow:
+                findings.append({"file": row["file"], "line": row["line"], "call": call, "rule": rule,
+                                 "severity": "error", "confidence": "exact", "message": f"{call} {why}"})
         return findings, errors
 
     def target_chain(self, own, call, where):
@@ -1393,9 +1399,10 @@ def called_on(ch, own, info, call, where):
     if obj.endswith("[]"):
         return "Array", obj  # Find, Add, Clear ...: a function of the array itself, not of what it holds
     chain = ch.target_chain(own, call, where)
-    for s in chain + (info["imports"] if kind == "self" else []):
+    imports = info["imports"] if kind == "self" else []
+    for s in chain + imports + ch.root_of(chain):
         if ch.flags_on(s, call["name"])[1]:
-            return s, chain[0] if s in chain else s
+            return s, s if s in imports and s not in chain else chain[0]
     return "", chain[0] if chain else ""
 
 
@@ -1473,7 +1480,9 @@ def cmd_callers(ref, a):
         local.scripts = {**a.local.scripts, **read_scripts(texts)}
         ch = Checker(ref, local)
         if script:
-            declarer = next((s for s in ch.chain_of(script) if ch.flags_on(s, name)[1]), "")
+            chain = ch.chain_of(script)
+            chain += ch.root_of(chain)
+            declarer = next((s for s in chain if ch.flags_on(s, name)[1]), "")
             if not declarer:
                 known = ch.known_script(script)
                 pool = [m["name"] for s in local.chain(script) for m in local.scripts.get(s.lower(), {}).get("members", [])]
@@ -1494,7 +1503,7 @@ def cmd_callers(ref, a):
                             f"in the sources or the build-local cache. Search for {name} alone to list calls by name.")
             elif declarer.lower() != script.lower():
                 note = f"{ch.spelled(script)} inherits {name} from {ch.spelled(declarer)}, so this lists every call to that one."
-            above = next((s for s in ch.chain_of(declarer)[1:] if ch.flags_on(s, name)[1]), "") if declarer else ""
+            above = next((s for s in chain[chain.index(declarer) + 1:] if ch.flags_on(s, name)[1]), "") if declarer else ""
             if above:
                 shown, above = f"{ch.spelled(declarer)}.{name}", f"{ch.spelled(above)}.{name}"
                 note += (" " if note else "") + (
