@@ -18,7 +18,8 @@ import os
 import struct
 
 EXTENSIONS = (".esm", ".esp", ".esl")
-FLAG_LIGHT, FLAG_MEDIUM = 0x100, 0x400
+FLAG_LIGHT, FLAG_MEDIUM = 0x100, 0x400  # of a plugin's first record
+FLAG_DELETED = 0x20  # of any other record
 RECORD = struct.Struct("<4sIII")  # type, data size, flags, FormID; the whole record header is 24 bytes
 HEADER = 24
 # The record types that are placed in the world: what a script gets as an ObjectReference.
@@ -81,8 +82,9 @@ class Plugins:
         return os.path.join(self.folder, self.files[name.lower()])
 
     def find(self, name, form_ids):
-        """{form_id: (record type, owner)} for the IDs that the plugin holds. owner is "" for the plugin's own record,
-        or the full master whose record with that number it changes. An ID that isn't there has no entry."""
+        """{form_id: (record type, owner, deleted)} for the IDs that the plugin holds. owner is "" for the plugin's own
+        record, or the full master whose record with that number it changes. deleted says whether the plugin marks the
+        record as deleted. An ID that isn't there has no entry."""
         path = self.path(name)
         kind, masters, start = read_header(path)
         kinds = [read_header(self.path(m))[0] for m in masters]
@@ -103,7 +105,7 @@ class Plugins:
             while left and pos < end:
                 if pos + HEADER > end:
                     raise PluginError(f"{path}: the file ends early at byte {pos} (damaged or cut off)")
-                sig, size, _, stored = RECORD.unpack_from(data, pos)
+                sig, size, flags, stored = RECORD.unpack_from(data, pos)
                 pos += HEADER
                 if sig == b"GRUP":  # a group's records follow its header
                     continue
@@ -113,7 +115,7 @@ class Plugins:
                 if stored in wanted:
                     for form_id, owner in wanted[stored]:
                         if not owner or form_id not in found:
-                            found[form_id] = (sig.decode("ascii", "replace"), owner)
+                            found[form_id] = (sig.decode("ascii", "replace"), owner, bool(flags & FLAG_DELETED))
                         if not owner:
                             left.discard(form_id)
             if pos > end:

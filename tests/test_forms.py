@@ -29,10 +29,10 @@ def sub(sig, body):
 
 
 def plugin(flags, masters, records, before_masters=b""):
-    """A plugin's bytes: its header, then one group that holds the (type, FormID) records."""
+    """A plugin's bytes: its header, then one group that holds the (type, FormID[, flags]) records."""
     head = sub(b"HEDR", bytes(12)) + before_masters
     head += b"".join(sub(b"MAST", m.encode() + b"\0") + sub(b"DATA", bytes(8)) for m in masters)
-    body = b"".join(record(s, i, b"abc") for s, i in records)
+    body = b"".join(record(s, i, b"abc", *more) for s, i, *more in records)
     return record(b"TES4", 0, head, flags) + struct.pack("<4sI4sI8x", b"GRUP", 24 + len(body), b"MISC", 0) + body
 
 
@@ -134,6 +134,18 @@ class Forms(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("SfprPatch.esm only changes that QUST record, which belongs to SfprBase.esm. Name SfprBase.esm "
                       "instead", out)
+
+    def test_a_deleted_record_is_an_error(self):
+        self.put("SfprCut.esm", plugin(0, [], [(b"REFR", 0x801, 0x20), (b"REFR", 0x802, 0x400), (b"QUST", 0x803, 0x420)]))
+        path = self.script('  Game.GetFormFromFile(0x801, "SfprCut.esm") as ObjectReference',
+                           '  Game.GetFormFromFile(0x802, "SfprCut.esm") as ObjectReference',
+                           '  Game.GetFormFromFile(0x803, "SfprCut.esm") as SfprUnknown')
+        code, doc, rows, _ = self.look(path)
+        self.assertEqual((code, [(x["line"], x["rule"]) for x in doc["findings"]]),
+                         (1, [(3, "form-deleted"), (5, "form-deleted")]))
+        self.assertEqual(doc["findings"][0]["message"], 'Game.GetFormFromFile(0x000801, "SfprCut.esm") names a deleted '
+                         "record: SfprCut.esm marks that REFR record as deleted")
+        self.assertEqual((len(doc["forms_looked_up"]), doc["forms_not_checked"]), (3, []))
 
     def test_placed_references(self):
         path = self.script('  Actor a = Game.GetFormFromFile(0x803, "SfprFull.esm") as ObjectReference as Actor',

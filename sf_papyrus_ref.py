@@ -1142,12 +1142,12 @@ class Checker:
                 self.forms_skipped.append({**row, "reason": hits})
                 continue
             call = f'Game.GetFormFromFile(0x{row["form_id"] & 0xFFFFFFFF:06X}, "{plugin}")'
-            sig, owner = hits.get(row["form_id"], ("", ""))
+            sig, owner, deleted = hits.get(row["form_id"], ("", "", False))
             if not sig and plugin.lower() == "starfield.esm" and row["form_id"] & 0xFFFFFF < 0x800:
                 self.forms_skipped.append({**row, "reason": "the game itself holds IDs below 0x800, such as the "
                                                             "player's (0x14), and they are in no plugin"})
                 continue
-            if lost and sig and not owner and sig not in pluginread.PLACED:
+            if lost and sig and not owner and not deleted and sig not in pluginread.PLACED:
                 self.forms_skipped.append({**row, "reason": f"its ID holds record type {sig}, and whether {cast} extends "
                                                             f"ObjectReference is not known, because {lost} was not found"})
                 continue
@@ -1157,6 +1157,8 @@ class Checker:
             elif owner:
                 rule, why = "form-missing", (f"returns None: {plugin} only changes that {sig} record, which belongs to "
                                              f"{owner}. Name {owner} instead")
+            elif deleted:
+                rule, why = "form-deleted", f"names a deleted record: {plugin} marks that {sig} record as deleted"
             elif cast and sig not in pluginread.PLACED:
                 rule, why = "form-not-placed", (f"as {cast} gives None: that ID holds record type {sig}, not a reference "
                                                 "placed in the world")
