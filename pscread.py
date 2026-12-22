@@ -162,6 +162,20 @@ def unreadable(text):
             "line.") if opened else ""
 
 
+def without_properties(text):
+    """A script's code lines without the blocks of its full properties, whose Get and Set are no functions of the
+    script."""
+    out, inside = [], False
+    for _, line in clean(text, keep_strings=True):
+        if inside:
+            inside = not re.match(r"(?i)\s*endproperty\b", line)
+        elif PROP_RE.match(line) and not re.search(r"(?i)\bauto(readonly)?\b", re.sub(r'"(?:[^"\\]|\\.)*"', "", line)):
+            inside = True
+        else:
+            out.append(line)
+    return "\n".join(out)
+
+
 def read_declarations(text):
     """{'name', 'extends', 'flags', 'members': [{'name', 'kind', 'sig', 'flags'}]} for one script's source.
     Members inside a State block are kept only when the empty state lacks them (Papyrus states override)."""

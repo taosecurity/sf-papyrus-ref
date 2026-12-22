@@ -421,6 +421,27 @@ class Library(unittest.TestCase):
             shutil.copy(os.path.join(ROOT, "tests", "fixtures", name), lib)
         self.assertEqual(json.loads(run(self.user, "--library", lib, "--json")[1])["library_not_used"], [])
 
+    def test_a_compiled_script_that_differs_from_its_source_is_named(self):
+        """The .psc is read, so a .pex that is out of date would go unseen."""
+        lib = os.path.join(self.tmp.name, "stale")
+        os.makedirs(lib)
+        shutil.copy(os.path.join(ROOT, "tests", "fixtures", "SfprShape.pex"), lib)
+        with open(os.path.join(ROOT, "tests", "fixtures", "SfprShape.psc"), encoding="utf-8") as f:
+            same = f.read()
+        write(self.user, {"SfprUser.psc": "Scriptname SfprUser\nFunction Go()\nEndFunction\n"})
+        source, compiled = os.path.join(lib, "SfprShape.psc"), os.path.join(lib, "SfprShape.pex")
+        # Its full property, remote event, custom event, fragment and state are no difference.
+        write(lib, {"SfprShape.psc": same})
+        self.assertEqual(json.loads(run(self.user, "--library", lib, "--json")[1])["library_not_used"], [])
+        write(lib, {"SfprShape.psc": same.replace("Function Spawn(Int aiCount = 1)",
+                                                  "Function Spawn(Int aiCount = 1, Int aiMore = 1)")
+                    + "Function Newer()\nEndFunction\n"})
+        code, out, _ = run(self.user, "--library", lib, "--json")
+        self.assertEqual((code, json.loads(out)["library_not_used"]), (0, [
+            {"file": compiled,
+             "reason": f"{source} has the script SfprShape too and was used, and the two differ in Newer, Spawn"}]))
+        self.assertIn(f"{compiled}: note: this library file was not used:", run(self.user, "--library", lib)[1])
+
     def test_compiled_library(self):
         lib, user = os.path.join(self.tmp.name, "pexlib"), os.path.join(self.tmp.name, "pexuser")
         os.makedirs(lib)

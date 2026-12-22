@@ -876,12 +876,35 @@ def script_files(path):
     return files
 
 
+def callable_shape(members):
+    """{lowercase name: (name, number of parameters)} for the functions and events that a caller can name. The names the
+    compiler adds or changes are left out: the Creation Kit's fragments, the two state functions, and a remote or custom
+    event, which a .pex file spells another way."""
+    out = {}
+    for m in members:
+        name, low = m["name"], m["name"].lower()
+        if (m["kind"] == "struct" or "." in low or low.startswith(("::", "fragment_"))
+                or low in ("getstate", "gotostate")):
+            continue
+        out[low] = (name, len(params_of(m)))
+    return out
+
+
+def differences(source_text, compiled):
+    """The names of the functions and events that one of a script's two files lacks or declares with another number of
+    parameters. A full property's Get and Set are no functions of the script, so the source is read without them."""
+    a = callable_shape(pscread.read_declarations(pscread.without_properties(source_text))["members"])
+    b = callable_shape(compiled["members"])
+    return [(a.get(k) or b[k])[0] for k in sorted(set(a) | set(b)) if k not in a or k not in b or a[k][1] != b[k][1]]
+
+
 def read_library(*paths):
     """(scripts, errors, not_used) for the .psc and .pex files below a library's folder, or in the paths to check. A
     script found both ways is read from its .psc file, which says which parameters have a default. not_used lists the
-    other files that gave nothing: a second copy of a script, or a file without a script name."""
+    other files that gave nothing: a second copy of a script, or a file without a script name; and a .pex file that
+    declares other functions than the .psc file that was read."""
     files = [f for p in paths for f in script_files(p) if f.lower().endswith((".psc", ".pex"))]
-    scripts, errors, not_used, source = {}, [], [], {}
+    scripts, errors, not_used, source, texts = {}, [], [], {}, {}
     for f in sorted(files, key=lambda x: x.lower().endswith(".pex")):
         try:
             with open(f, "rb") as fh:
@@ -904,11 +927,18 @@ def read_library(*paths):
                 not_used.append({"file": f, "reason": "no script name could be read from it"})
             elif key not in scripts:
                 scripts[key], source[key] = d, f
+                if not d.get("compiled"):
+                    texts[key] = text
             elif d.get("compiled") == scripts[key].get("compiled"):
                 not_used.append({"file": f, "reason": f"{source[key]} has the script {scripts[key]['name']} too, and "
                                                       "that copy was used"})
             else:
                 log.debug("Declarations: skipped %s (its source was read)", f)
+                differ = differences(texts[key], d)
+                if differ:
+                    more = f" and {len(differ) - 5} more" if len(differ) > 5 else ""
+                    not_used.append({"file": f, "reason": f"{source[key]} has the script {scripts[key]['name']} too and "
+                                     f"was used, and the two differ in {', '.join(differ[:5])}{more}"})
     return scripts, errors, not_used
 
 
