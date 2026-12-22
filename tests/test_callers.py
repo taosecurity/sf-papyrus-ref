@@ -136,6 +136,16 @@ class Callers(unittest.TestCase):
                 self.assertEqual([r[3] for r in self.where("SetReady", sources=folder) if r[0] == "SfprPairs"],
                                  ["SfprRoles.SetReady"])
 
+    def test_a_struct_is_not_a_function_of_its_name(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name, text in (("SfprBase", "Function Data(int a)\nEndFunction\n"),
+                               ("SfprChild extends SfprBase", "Struct data\n  Int Size\nEndStruct\nFunction Go()\n"
+                                                              "  Data(1)\nEndFunction\n")):
+                with open(os.path.join(folder, name.split()[0] + ".psc"), "w", encoding="utf-8") as f:
+                    f.write(f"Scriptname {name}\n{text}")
+            for query in ("Data", "SfprBase.Data", "SfprChild.Data"):
+                self.assertEqual(self.where(query, sources=folder), [("SfprChild", 6, "Go", "SfprBase.Data", "exact")])
+
     def test_quest_uses(self):
         _, j = self.rows("--quest", "sfprquest01")
         self.assertEqual([(r["script"].rpartition(":")[2], r["line"], r["function"], r["use"], r["calls"])

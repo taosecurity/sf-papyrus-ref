@@ -153,8 +153,8 @@ def read_declarations(text):
         m = STRUCT_RE.match(line)
         if m:
             in_struct = True
-            if m.group("name").lower() not in seen:
-                seen.add(m.group("name").lower())
+            if ("struct", m.group("name").lower()) not in seen:  # a function can have the same name
+                seen.add(("struct", m.group("name").lower()))
                 info["members"].append({"name": m.group("name"), "kind": "struct", "sig": f"Struct {m.group('name')}",
                                         "flags": []})
             continue

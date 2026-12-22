@@ -252,6 +252,12 @@ class Local:
                     return m
         return None
 
+    def function(self, script, name):
+        """The script's function or event of that name. A struct can have the same name, and can't be called."""
+        s = self.scripts.get(script.lower())
+        return next((m for m in s["members"] if m["name"].lower() == name.lower() and m["kind"] != "struct"),
+                    None) if s else None
+
     def chain(self, script):
         """The script and its parents, as far as the cache knows them."""
         out, seen = [], set()
@@ -845,7 +851,7 @@ def pex_declarations(data, name):
 
 def with_source_flags(compiled, source):
     """A compiled script's declarations with the flags its source gives: a .pex file doesn't hold them."""
-    flags = {m["name"].lower(): m["flags"] for m in source["members"]}
+    flags = {m["name"].lower(): m["flags"] for m in source["members"] if m["kind"] != "struct"}
     return {**compiled, "flags": source["flags"],
             "members": [{**m, "flags": flags.get(m["name"].lower(), [])} for m in compiled["members"]]}
 
@@ -954,12 +960,13 @@ class Checker:
             self.known = Checker(ref, merged)
         if library is not None:
             # indexed once: a run holds thousands of calls against them
-            self.holders, self.declared = {}, set(ref.by_name)
+            self.holders, self.declared = {}, {e["name"].lower() for e in ref.entries if e["kind"] != "struct"}
             for s in library.values():
                 for m in s["members"]:
                     if m["kind"] != "struct":
                         self.holders.setdefault(m["name"].lower(), set()).add(s["name"])
-            self.declared.update(m["name"].lower() for s in merged.scripts.values() for m in s["members"])
+            self.declared.update(m["name"].lower() for s in merged.scripts.values() for m in s["members"]
+                                 if m["kind"] != "struct")
         self.ref, self.local = ref, local
         self.allow = {x.strip().lower() for x in allow if x.strip()}
         self.creations, self.strict = creations, strict
@@ -973,15 +980,15 @@ class Checker:
         return s["name"] if s else self.ref.script_name(script) or script
 
     def flags_on(self, script, name):
-        """(flags, exists) for script.name from the official list and the local cache."""
+        """(flags, exists) for the function or event script.name, from the official list and the local cache."""
         flags, exists = set(), False
         for e in self.ref.by_name.get(name.lower(), []):
-            if e["script"].lower() == script.lower():
+            if e["script"].lower() == script.lower() and e["kind"] != "struct":
                 flags |= set(e["flags"])
                 exists = True
         s = self.local.scripts.get(script.lower())
         if s:
-            m = self.local.member(script, name)
+            m = self.local.function(script, name)
             if m:
                 flags |= effective_source_flags(s, m)
                 exists = True
@@ -1084,7 +1091,7 @@ class Checker:
             return
         for s in scripts:
             if s.lower() in self.library:
-                m = known.local.member(s, name)
+                m = known.local.function(s, name)
                 if m:
                     self.library_calls += 1
                     why = params_problem(params_of(m), args)
@@ -1507,7 +1514,8 @@ def cmd_callers(ref, a):
             declarer = next((s for s in chain if ch.flags_on(s, name)[1]), "")
             if not declarer:
                 known = ch.known_script(script)
-                pool = [m["name"] for s in local.chain(script) for m in local.scripts.get(s.lower(), {}).get("members", [])]
+                pool = [m["name"] for s in local.chain(script) for m in local.scripts.get(s.lower(), {}).get("members", [])
+                        if m["kind"] != "struct"]
                 near = difflib.get_close_matches(name, pool, n=5) if known else difflib.get_close_matches(
                     script, sorted({s["name"] for s in local.scripts.values()} | set(ref.scripts.values())), n=5)
                 note = (f"{ch.spelled(script)} and its parents have no function {name}" if known else
@@ -1515,7 +1523,7 @@ def cmd_callers(ref, a):
                 note += "." + (" Did you mean: " + ", ".join(near) + "?" if near else "")
                 end = local.chain(script)[-1]
                 has = sorted({e["script"] for e in ref.by_name.get(name.lower(), [])}
-                             | {s["name"] for s in local.scripts.values() if local.member(s["name"], name)})
+                             | {s["name"] for s in local.scripts.values() if local.function(s["name"], name)})
                 if known and has and end.lower() not in local.scripts:
                     note = (f"{ch.spelled(script)} has no function {name} of its own, and the parents of "
                             f"{ch.spelled(end)} are not known. Run build-local so callers can follow them, or search "
@@ -1533,7 +1541,7 @@ def cmd_callers(ref, a):
                     f"{ch.spelled(declarer)}. Search for {above} to see those calls too.")
         spellings = [m["name"] for s in ([local.scripts[declarer.lower()]] if declarer.lower() in local.scripts
                                          else local.scripts.values())
-                     for m in s["members"] if m["name"].lower() == name.lower()]
+                     for m in s["members"] if m["name"].lower() == name.lower() and m["kind"] != "struct"]
         spellings += [e["name"] for e in ref.by_name.get(name.lower(), [])]
         rows = [] if script and not declarer else find_callers(ch, texts, declarer, (spellings or [name])[0])
     if a.show_source:

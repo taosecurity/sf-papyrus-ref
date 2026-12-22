@@ -96,7 +96,7 @@ def read_script(pscread, rel, text):
             continue
         m = pscread.STRUCT_RE.match(line)
         if m:
-            lines.setdefault(m.group("name").lower(), (num, state))
+            lines.setdefault(("struct", m.group("name").lower()), (num, state))
             in_struct = True
             continue
         m = pscread.DECL_RE.match(line)
@@ -122,7 +122,8 @@ def read_script(pscread, rel, text):
             props.append({"name": m.group("name"), "type": m.group("type"), "line": num,
                           "flags": " ".join(PROP_FLAGS[w.lower()] for w in words)})
     for mem in d["members"]:
-        mem["line"], mem["state"] = lines.get(mem["name"].lower(), (0, ""))
+        key = mem["name"].lower()  # a struct and a function can have the same name
+        mem["line"], mem["state"] = lines.get(("struct", key) if mem["kind"] == "struct" else key, (0, ""))
     return {"name": d["name"], "extends": d["extends"], "flags": d["flags"], "members": d["members"],
             "props": props, "states": states, "custom": custom, "file": rel.replace("\\", "/"), "text": text}
 
@@ -152,10 +153,10 @@ def chain(scripts, name):
 
 
 def resolve(scripts, script, member):
-    """The script on script's parent chain that declares member, or None."""
+    """The script on script's parent chain that declares the function or event, or None."""
     for s in chain(scripts, script):
         for m in s["members"]:
-            if m["name"].lower() == member.lower():
+            if m["name"].lower() == member.lower() and m["kind"] != "struct":
                 return s["name"].lower(), m["name"].lower()
     return None
 
@@ -325,7 +326,7 @@ def script_page(s, scripts, known, children, callers, official, stamp):
         off = official.get((key, m["name"].lower()))
         flags = list(off["flags"]) if off else []
         flags += [f for f in m["flags"] if f not in flags]
-        who = callers.get((key, m["name"].lower()), [])
+        who = callers.get((key, m["name"].lower()), []) if m["kind"] != "struct" else []
         where = f'<a href="#L{m["line"]}">line {m["line"]}</a>' if m["line"] else ""
         if m["state"]:
             where += f' (state {esc(m["state"])})'

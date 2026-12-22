@@ -186,6 +186,18 @@ class Html(Base):
         self.assertIn('href="s/DefaultSetGlobalOnTriggerEnter.html#L5"', home)  # found past the block comment
         self.assertIsNotNone(htmlsite)
 
+    def test_a_struct_and_a_function_of_one_name(self):
+        text = ("Scriptname SfprBoth extends Quest\nStruct Data\n  Int Size\nEndStruct\nFunction Data(int a)\n"
+                "EndFunction\nFunction Go()\n  Data(1)\nEndFunction\n")
+        with open(os.path.join(self.src, "SfprBoth.psc"), "w", encoding="utf-8") as f:
+            f.write(text)
+        self.assertEqual(call("html", "--sources", self.src, "--out", self.out)[0], 0)
+        with open(os.path.join(self.out, "s", "SfprBoth.html"), encoding="utf-8") as f:
+            rows = [r for r in f.read().split("<tr ") if 'id="m-data"' in r]
+        self.assertEqual([("Struct Data" in r, "line 2<" in r, "1 place calls this function" in r) for r in rows],
+                         [(True, True, False), (False, False, True)])
+        self.assertIn("line 5<", rows[1])
+
     def test_types_whose_names_start_with_an_end_word(self):
         """Only the whole word ends a struct or a state, not a type such as EndStructure or EndStateful."""
         text = ("Scriptname SfprEnds extends Quest\nStruct SfprPair\n  EndStructure First\n  Function_ Second\n"

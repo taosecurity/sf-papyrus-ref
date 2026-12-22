@@ -153,6 +153,23 @@ class Library(unittest.TestCase):
         self.assertEqual(self.found()[2], [(8, "library-params", "SfprThing.Spin"),
                                            (9, "library-missing", "SfprThing.Gone")])
 
+    def test_a_struct_is_not_a_function_of_its_name(self):
+        """A struct and a function can share a name, in the library's script or in the one being checked."""
+        struct, function = "Struct Data\n  Int Size\nEndStruct\n", "Function Data(int a)\nEndFunction\n"
+        for name, body in (("both", struct + function), ("function first", function + struct), ("struct only", struct)):
+            with self.subTest(library=name):
+                write(self.lib, {"SfprRoot.psc": "Scriptname SfprRoot\n" + body})
+                write(self.user, {"SfprUser.psc": "Scriptname SfprUser extends Quest\nSfprRoot Property Root Auto\n"
+                                                  "Function Go()\n  Root.Data(1)\n  Root.Data()\nEndFunction\n"})
+                self.assertEqual(self.found()[2], [(5, "library-params", "SfprRoot.Data")] if "Function" in body else
+                                 [(n, "library-missing", "SfprRoot.Data") for n in (4, 5)])
+        write(self.user, {"SfprUser.psc": "Scriptname SfprUser extends SfprRoot\nSfprUser Property Mate Auto\n"
+                                          "Struct Gone\n  Int Size\nEndStruct\nFunction Go()\n  Gone()\n"
+                                          "  Self.Gone()\n  Mate.Gone()\n  Holder.Mate.Gone()\nEndFunction\n"})
+        _, doc, rows = self.found()
+        self.assertEqual(rows, [(n, "library-missing", "SfprRoot.Gone") for n in (7, 8, 9)])
+        self.assertEqual([(x["line"], x["call"]) for x in doc["not_typed"]], [(10, "Gone")])
+
     def test_a_comment_inside_a_line_stands_for_a_space(self):
         """As the compiler reads it: Struct;/x/;SfprPair is Struct SfprPair, also when the comment holds a line break."""
         write(self.lib, {"SfprThing.psc": "Scriptname SfprThing\nFunction Spin(float speed)\nEndFunction\n"})
@@ -260,7 +277,8 @@ class Library(unittest.TestCase):
                                           "EndFunction\n"})
         for head, flag, rule in (("DebugOnly", "", "debugonly"), ("", " BetaOnly", "betaonly")):
             write(src, {"SfprOwnUtil.psc": f"Scriptname SfprOwnUtil Hidden {head}\n"
-                                           f"Function Error(string a) global{flag}\nEndFunction\n"})
+                                           f"Function Error(string a) global{flag}\nEndFunction\n"
+                                           "Struct Error\n  Int Code\nEndStruct\n"})
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(ref_mod.main(["build-local", "--sources", src, "--cache", cache, "--quiet"]), 0)
                 for extra in ([], ["--library", lib]):
