@@ -75,7 +75,7 @@ It prints `Debug.Notification  (function)`, then `Flags: DebugOnly`, and exits w
 
       python -I sf_papyrus_ref.py check "<mod folder>" --library "<library folder>" --json
 
-  It compares argument counts and names, not types. `not_typed` lists the calls it couldn't check. `not_in_library` names the scripts called that were found in the mod's folder or the cache, but not in the library's folder: the mod's own scripts and the game's quest scripts belong there, and one of the library's scripts there means that this version lacks it.
+  It compares argument counts and names, not types. `not_typed` lists the calls it couldn't check. `not_in_library` names the scripts called that aren't in the library's folder or on the official list: the mod's own scripts, the game's quest scripts and properties that a parent script declares belong there, and one of the library's scripts there means that this version lacks it.
 
 - Look up the IDs a mod's scripts give to `Game.GetFormFromFile` (`--data` is the folder that holds the plugins):
 

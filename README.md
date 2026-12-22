@@ -203,7 +203,7 @@ It matches the quest's EditorID as a property or variable name. A script can hol
 
 (`MyMod\Scripts\Source` is a made-up folder.) Fragment scripts, where quest stage code lives, are always read.
 
-- `callers Script.Name` for a function the script inherits searches the parent's function and says so. In a mod's folder, that needs `build-local` to have run once. Each line also shows the object's own type when it differs.
+- `callers Script.Name` for a function the script inherits searches the parent's function and says so. In a mod's folder, that needs `build-local` to have run once. Each line also shows the object's own type when it differs. When the script replaces a parent's function with its own, `callers` says so: a call listed under the parent's function can run the script's own.
 - `--quest` matches the EditorID as a property or variable name, and the fragment scripts named after the quest. A quest held under another name shows only in the plugin.
 - A call through another object (`A.B.Name()`), a function's return value or a property the parent script declares is marked `[name only]`.
 - A name inside a string, such as `CallFunction("Name")`, is never a call.
@@ -293,9 +293,9 @@ It held 2 calls against 1 script in Library; 0 calls could not be typed.
 - The limits: it compares the number of arguments and the names of named arguments, **not their types**. It doesn't check your `Event` signatures against what the library sends.
 - A compiled `.pex` library keeps no default values, so a `.psc` call that passes too few arguments goes unseen there. When the folder holds both, the `.psc` file is read.
 - A script in the library replaces the official list's names for that script.
-- A call whose object's type isn't known, or that leads to a script it can't find, is listed as a `note:` and not checked. That script can be one this version of the library lacks altogether, a parent or an Import.
+- A call whose object's type isn't known, or that leads to a script it can't find, is listed as a `note:` and not checked. That script can be one this version of the library lacks altogether, a parent or an Import. When the type isn't known and only scripts outside the library have a function of that name, there's no note.
 - It knows the scripts you check, the library's and the ones in your `build-local` cache, so give it your mod's whole folder.
-- When your scripts call a script that it found in your folder or the cache, but not in the library's folder or on the official list, the last line names that script. Your mod's own scripts and the game's quest scripts belong in that line. **If it names one of the library's scripts, this version of the library lacks it.**
+- When your scripts call a script that isn't in the library's folder or on the official list, the last line names that script. Your mod's own scripts and the game's quest scripts belong in that line, and so do the properties a parent script declares, because it can't tell those from a script's name. **If it names one of the library's scripts, this version of the library lacks it.**
 
 ## check --forms: do the IDs my script fetches exist?
 

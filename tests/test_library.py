@@ -173,7 +173,7 @@ class Library(unittest.TestCase):
                           "SfprExtras.psc": "Scriptname SfprExtras\nFunction Spawn() global\nEndFunction\n"})
         code, doc, rows = self.found()
         self.assertEqual((code, rows, doc["not_in_library"]), (0, [], ["SfprExtras"]))
-        self.assertIn("Calls to these scripts were not held", run(self.user, "--library", self.lib)[1])
+        self.assertIn("Calls on these names were not held", run(self.user, "--library", self.lib)[1])
         write(self.lib, {"SfprExtras.psc": "Scriptname SfprExtras\nFunction Spawn() global\nEndFunction\n"})
         self.assertEqual(self.found()[1]["not_in_library"], [])
         self.assertNotIn("were not held", run(self.user, "--library", self.lib)[1])
@@ -185,6 +185,34 @@ class Library(unittest.TestCase):
         plain = [(x["line"], x["rule"]) for x in json.loads(run(self.user, "--json")[1])["findings"]]
         self.assertEqual(plain, [(4, "latent-loop"), (5, "latent-loop")])
         self.assertEqual([(x[0], x[1]) for x in self.found()[2]], plain)
+
+    def test_call_on_a_script_nobody_has(self):
+        """Reset is also an official function, which says nothing about the script this version lacks."""
+        write(self.user, {"SfprUser.psc": "Scriptname SfprUser extends Quest\nQuest Property Mine Auto\nFunction Go()\n"
+                                          "  SfprLost.Reset()\n  SfprLost.Zork()\n  Mine.Reset()\nEndFunction\n"})
+        code, doc, rows = self.found()
+        self.assertEqual((code, rows, doc["not_in_library"]), (0, [], ["SfprLost"]))
+        self.assertEqual([(x["line"], x["call"]) for x in doc["not_typed"]], [(5, "Zork")])
+        self.assertIn("belong here): SfprLost.", run(self.user, "--library", self.lib)[1])
+
+    def test_compiled_library_keeps_the_flags_of_the_source(self):
+        """A .pex file holds no DebugOnly or BetaOnly flag; the cache's copy of the script does."""
+        lib, src = os.path.join(self.tmp.name, "pexlib"), os.path.join(self.tmp.name, "src")
+        os.makedirs(lib)
+        shutil.copy(os.path.join(ROOT, "tests", "fixtures", "SfprOwnUtil.pex"), lib)
+        cache = os.path.join(self.tmp.name, "local.json")
+        write(self.user, {"SfprUser.psc": "Scriptname SfprUser\nFunction Go() Global\n  SfprOwnUtil.Error(\"a\")\n"
+                                          "EndFunction\n"})
+        for head, flag, rule in (("DebugOnly", "", "debugonly"), ("", " BetaOnly", "betaonly")):
+            write(src, {"SfprOwnUtil.psc": f"Scriptname SfprOwnUtil Hidden {head}\n"
+                                           f"Function Error(string a) global{flag}\nEndFunction\n"})
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(ref_mod.main(["build-local", "--sources", src, "--cache", cache, "--quiet"]), 0)
+                for extra in ([], ["--library", lib]):
+                    out = io.StringIO()
+                    with contextlib.redirect_stdout(out):
+                        ref_mod.main(["check", self.user, "--cache", cache, "--json", "--quiet", *extra])
+                    self.assertEqual([x["rule"] for x in json.loads(out.getvalue())["findings"]], [rule], extra)
 
     def test_no_scripts_in_library(self):
         empty = os.path.join(self.tmp.name, "empty")

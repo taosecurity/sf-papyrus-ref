@@ -832,8 +832,16 @@ def pex_declarations(data, name):
                 sig = f"Function {f['name']}({', '.join(f'{t} {n}' for n, t in f['params'])})"
                 members.setdefault(f["name"].lower(), {"name": f["name"], "kind": "function", "sig": sig, "flags": [],
                                                        "params": [(n, None) for n, _ in f["params"]]})
-        out.append({"name": obj["name"], "extends": obj["extends"], "flags": [], "members": list(members.values())})
+        out.append({"name": obj["name"], "extends": obj["extends"], "flags": [], "members": list(members.values()),
+                    "compiled": True})
     return out
+
+
+def with_source_flags(compiled, source):
+    """A compiled script's declarations with the flags its source gives: a .pex file doesn't hold them."""
+    flags = {m["name"].lower(): m["flags"] for m in source["members"]}
+    return {**compiled, "flags": source["flags"],
+            "members": [{**m, "flags": flags.get(m["name"].lower(), [])} for m in compiled["members"]]}
 
 
 def script_files(path):
@@ -919,12 +927,17 @@ class Checker:
         self.forms, self.form_calls, self.forms_skipped = forms, [], []
         self.library = library  # {lowercase script name: declarations} from --library, or None
         self.library_calls, self.untyped, self.library_findings = 0, [], []
-        self.not_in_library = set()  # scripts called that neither the library nor the official list has
+        # scripts called that neither the library nor the official list has, and names that nothing known declares
+        self.not_in_library = set()
         if library is not None or forms:
             # What --library and --forms know of scripts: the cache, the scripts being checked and the library, whose
             # copy wins.
             merged = Local(None, use=False)
-            merged.scripts = {**local.scripts, **(checked or {}), **(library or {})}
+            merged.scripts = dict(local.scripts)
+            for newer in (checked or {}, library or {}):
+                for key, s in newer.items():
+                    old = merged.scripts.get(key)
+                    merged.scripts[key] = with_source_flags(s, old) if old and s.get("compiled") else s
             self.known = Checker(ref, merged)
         if library is not None:
             # indexed once: a run holds thousands of calls against them
@@ -1036,8 +1049,9 @@ class Checker:
                         "confidence": conf, "message": f"{call} {text}"})
         return out
 
-    def library_call(self, where, line, chain, name, args, own, imports=()):
+    def library_call(self, where, line, chain, name, args, own, imports=(), lost_name=""):
         """Hold one call against the library. chain is the object's type chain in self.known (empty when not known);
+        lost_name is what the call is written on when that is no variable of the script and no known script;
         imports are the Import lines a call without an object may also reach; own is the checked script's name, whose
         declarations are known."""
         known, low = self.known, name.lower()
@@ -1045,6 +1059,8 @@ class Checker:
         scripts = list(chain) + list(imports)
         ours = [s for s in scripts if s.lower() in self.library]
         if not chain:
+            if lost_name:
+                self.not_in_library.add(lost_name)
             if holders or low not in self.declared:
                 self.not_typed(where, line, name, holders, "the object's type is not known")
             return
@@ -1192,7 +1208,8 @@ class Checker:
             findings += self.judge(path, c["line"], c["name"], known.resolve(chain, c["name"]), c["loop"])
             on = val if kind == "cast" else c["types"].get(val.lower(), "") if kind == "var" else ""
             if self.library is not None and not on.endswith("[]"):  # Find, Add ...: the array's own
-                self.library_call(path, c["line"], chain, c["name"], c["args"], own[0])
+                lost_name = val.rstrip("[]") if kind == "var" and not chain else ""
+                self.library_call(path, c["line"], chain, c["name"], c["args"], own[0], lost_name=lost_name)
         return findings
 
     def check_pex(self, path, data):
@@ -1343,8 +1360,9 @@ def cmd_check(ref, a):
             print(one_line(f"It held {many(ch.library_calls, 'call')} against {many(len(library), 'script')} in "
                            f"{folder}; {many(len(ch.untyped), 'call')} could not be typed."))
             if ch.not_in_library:
-                print(one_line("Calls to these scripts were not held, because that folder doesn't have them (your mod's "
-                               f"own scripts and the game's belong here): {', '.join(sorted(ch.not_in_library))}."))
+                print(one_line("Calls on these names were not held, because that folder has no such script (your mod's "
+                               "own scripts, the game's and a parent script's properties belong here): "
+                               f"{', '.join(sorted(ch.not_in_library))}."))
         if plugins is not None:
             names = {r["plugin"].lower() for r, _, _ in ch.form_calls}
             print(f"It looked up {many(len(ch.form_calls), 'GetFormFromFile call')} in {many(len(names), 'plugin')}; "
@@ -1476,6 +1494,12 @@ def cmd_callers(ref, a):
                             f"in the sources or the build-local cache. Search for {name} alone to list calls by name.")
             elif declarer.lower() != script.lower():
                 note = f"{ch.spelled(script)} inherits {name} from {ch.spelled(declarer)}, so this lists every call to that one."
+            above = next((s for s in ch.chain_of(declarer)[1:] if ch.flags_on(s, name)[1]), "") if declarer else ""
+            if above:
+                shown, above = f"{ch.spelled(declarer)}.{name}", f"{ch.spelled(above)}.{name}"
+                note += (" " if note else "") + (
+                    f"{shown} replaces {above}. A call listed under {above} runs {shown} when the object's type is "
+                    f"{ch.spelled(declarer)}. Search for {above} to see those calls too.")
         spellings = [m["name"] for s in ([local.scripts[declarer.lower()]] if declarer.lower() in local.scripts
                                          else local.scripts.values())
                      for m in s["members"] if m["name"].lower() == name.lower()]

@@ -195,6 +195,19 @@ class Callers(unittest.TestCase):
                              [("SfprSpots", 4, "Go", "Utility.RandomInt", "exact")])
             self.assertEqual([r[1] for r in self.where("Disable", sources=folder)], [4])
 
+    def test_a_function_that_replaces_its_parent_s_says_so(self):
+        """Run on a SfprChild object calls SfprChild.Foo, although its call is listed under SfprBase.Foo."""
+        with tempfile.TemporaryDirectory() as folder:
+            with open(os.path.join(folder, "SfprBase.psc"), "w", encoding="utf-8") as f:
+                f.write("Scriptname SfprBase\nFunction Foo()\nEndFunction\nFunction Run()\n  Foo()\nEndFunction\n")
+            with open(os.path.join(folder, "SfprChild.psc"), "w", encoding="utf-8") as f:
+                f.write("Scriptname SfprChild extends SfprBase\nFunction Foo()\nEndFunction\n")
+            code, out, _ = run("SfprChild.Foo", "--sources", folder, "--no-local")
+            self.assertEqual(code, 1)
+            self.assertIn("SfprChild.Foo replaces SfprBase.Foo", out)
+            self.assertIn("Search for SfprBase.Foo", out)
+            self.assertNotIn("replaces", run("SfprBase.Foo", "--sources", folder, "--no-local")[1])
+
     def test_bad_arguments_exit_2(self):
         empty = os.path.join(self.tmp.name, "empty")
         os.makedirs(empty)
