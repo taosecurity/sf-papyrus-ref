@@ -296,7 +296,7 @@ It held 2 calls against 1 script in Library; 0 calls could not be typed.
 - A compiled `.pex` library keeps no default values, so a `.psc` call that passes too few arguments goes unseen there. When the folder holds both, the `.psc` file is read.
 - A script in the library replaces the official list's names for that script.
 - A library file that isn't used gets a note that says why and which copy was used, for example when the folder holds two versions side by side. Give `--library` one version's folder. `--json` lists these in `library_not_used`.
-- A function that is called without an object and is missing can name several scripts, such as `LibA.Go or LibB.Go`: any of your script's parents or imports may have had it. `--allow` with any one of them leaves the call out.
+- A function that is called without an object and is missing can name several scripts, such as `LibA.Go or LibB.Go`: the nearest of your script's parents that is in the library, and each library script that it imports. `--allow` with any one of the names leaves the call out.
 - A call whose object's type isn't known, or that leads to a script it can't find, is listed as a `note:` and not checked. That script can be one this version of the library lacks altogether, a parent or an Import. When the type isn't known and only scripts outside the library have a function of that name, there's no note.
 - It knows the scripts you check, the library's and the ones in your `build-local` cache, so give it your mod's whole folder.
 - When your scripts call a script that isn't in the library's folder or on the official list, the last line names that script. Your mod's own scripts and the game's quest scripts belong in that line, and so do the properties a parent script declares, because it can't tell those from a script's name. **If it names one of the library's scripts, this version of the library lacks it.**
@@ -319,6 +319,8 @@ It looked up 3 GetFormFromFile calls in 1 plugin; 0 calls could not be checked.
 (`Forms` and `Data` are made-up folders with a made-up script and plugin.) It reports an error when the plugin has no record with that ID, when the plugin only changes another plugin's record, when it marks the record as deleted, and when the record can't be the type that the result is cast to, such as `as Quest` on a placed reference. A type of your mod is followed to the game's type that it extends. It reads plugins and never changes them.
 
 An ID or plugin name that a function of your script takes as a parameter is looked up at each call of that function in the same script, when the function doesn't change the parameter and the script has only one function of that name. This follows one level only. The function's own line is still listed as not checked, because another script can call it too.
+
+When such a function tests one of its parameters before the lookup, or has more than one lookup, a wrong ID is a `note:`, not an error: the function may not make that lookup at that call. The note says what would be wrong. A cast of what the function returns, such as `Fetch(0x800) as Quest`, isn't checked and gets no note. A cast inside the function is.
 
 `--forms` also looks at the script name given to `CastAs`, which is how a script reaches another mod's script without building against it. A name that isn't among the scripts you check, the official list, your `build-local` cache and a `--library` folder is listed at the end. That is never an error.
 
