@@ -155,6 +155,54 @@ class Forms(unittest.TestCase):
         self.assertEqual([x["line"] for x in doc["findings"]], [5])
         self.assertEqual(rows[0][0], "form-not-placed")
 
+    def test_every_row_of_the_cast_table(self):
+        """Each type in the table takes every record type of its row, and no other."""
+        table = ref_mod.pluginread.SCRIPT_RECORDS
+        self.assertGreater(len(table), 50)
+        every = sorted({sig for sigs in table.values() for sig in sigs} | {"TXST"})
+        self.put("SfprAll.esm", plugin(0, [], [(sig.encode(), 0x800 + i) for i, sig in enumerate(every)]))
+        rows = [(script, sig) for script in table for sig in every]
+        path = self.script(*(f'  Game.GetFormFromFile({0x800 + every.index(sig)}, "SfprAll.esm") as {script}'
+                             for script, sig in rows))
+        _, doc, _, _ = self.look(path)
+        self.assertEqual((len(doc["forms_looked_up"]), doc["forms_not_checked"]), (len(rows), []))
+        wrong = {rows[x["line"] - 3] for x in doc["findings"]}
+        self.assertEqual(wrong, {(script, sig) for script, sig in rows if sig not in table[script]})
+
+    def test_a_type_takes_the_records_of_the_types_that_extend_it(self):
+        table = ref_mod.pluginread.SCRIPT_RECORDS
+        for parent, child in (("activator", "furniture"), ("static", "movablestatic"), ("miscobject", "key"),
+                              ("keyword", "locationreftype"), ("objectreference", "actor"),
+                              ("objectreference", "spaceshipreference")):
+            self.assertLessEqual(set(table[child]), set(table[parent]), parent)
+
+    def test_a_cast_to_a_type_the_record_cannot_be(self):
+        with open(os.path.join(self.tmp.name, "SfprMain.psc"), "w", encoding="utf-8") as f:
+            f.write("Scriptname SfprMain extends Quest\n")
+        self.script('  Game.GetFormFromFile(0x802, "SfprFull.esm") as SfprMain',
+                    '  Game.GetFormFromFile(0x801, "SfprFull.esm") as SfprMain',
+                    '  Game.GetFormFromFile(0x802, "SfprFull.esm") As miscobject',
+                    '  Game.GetFormFromFile(0x801, "SfprFull.esm") as Actor',
+                    '  Game.GetFormFromFile(0x803, "SfprFull.esm") as Actor',
+                    '  Game.GetFormFromFile(0x801, "SfprFull.esm") as Form')
+        _, doc, _, _ = self.look(self.tmp.name)
+        self.assertEqual([(x["line"], x["rule"]) for x in doc["findings"]],
+                         [(n, "form-wrong-type") for n in (4, 5, 6)])
+        self.assertEqual([x["message"].split(" as ")[1] for x in doc["findings"]],
+                         ["SfprMain gives None: that ID holds record type REFR, not QUST",
+                          "miscobject gives None: that ID holds record type QUST, not COBJ, KEYM or MISC",
+                          "Actor gives None: that ID holds record type REFR, not ACHR"])
+        self.assertEqual((len(doc["forms_looked_up"]), doc["forms_not_checked"]), (6, []))
+
+    def test_a_cast_to_a_type_not_in_the_table_is_counted(self):
+        path = self.script('  Game.GetFormFromFile(0x802, "SfprFull.esm") as WordOfPower',
+                           '  Game.GetFormFromFile(0x999, "SfprFull.esm") as WordOfPower')
+        _, doc, rows, _ = self.look(path)
+        self.assertEqual(rows, [("form-missing", 'Game.GetFormFromFile(0x000999, "SfprFull.esm")')])
+        self.assertEqual([(x["line"], x["reason"]) for x in doc["forms_not_checked"]],
+                         [(3, "its ID holds record type QUST, and which record types WordOfPower can be is not known")])
+        self.assertIn("1 call could not be checked", run(path, "--forms", "--data", self.data)[1])
+
     def test_a_cast_after_brackets_around_the_call(self):
         """(Game.GetFormFromFile(...)) as Type is the same cast; Name(Game.GetFormFromFile(...)) as Type casts what
         Name returns, and a sum in the brackets is no single call."""
@@ -180,9 +228,9 @@ class Forms(unittest.TestCase):
         self.assertEqual([(x["line"], x["rule"]) for x in doc["findings"]],
                          [(3, "form-not-placed"), (4, "form-not-placed")])
         self.assertEqual([(x["line"], x["reason"]) for x in doc["forms_not_checked"]],
-                         [(5, "its ID holds record type QUST, and whether SfprUnknown extends ObjectReference is not "
-                              "known, because SfprUnknown was not found")])
-        self.assertEqual([x["line"] for x in doc["forms_looked_up"]], [3, 4, 6, 7])
+                         [(line, f"its ID holds record type {sig}, and which record types SfprUnknown can be is not "
+                                 "known, because SfprUnknown was not found") for line, sig in ((5, "QUST"), (6, "REFR"))])
+        self.assertEqual([x["line"] for x in doc["forms_looked_up"]], [3, 4, 7])
 
     def test_casts_to_built_in_types_are_no_scripts(self):
         """If GetFormFromFile(...), the usual test for a mod, compiles to a cast to Bool."""

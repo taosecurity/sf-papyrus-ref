@@ -26,6 +26,27 @@ HEADER = 24
 PLACED = {"REFR", "ACHR", "PGRE", "PMIS", "PARW", "PBAR", "PBEA", "PCON", "PFLA", "PHZD"}
 
 
+def _script_records():
+    """{lowercase script type: the record types an object of that type can come from}. Each row is what the script
+    properties of the official plugins hold. A type they never use has no row, and a cast to it is not judged. A type
+    also takes the records of the types that extend it (a Furniture is an Activator), and a record type that may belong
+    to a row (SCOL, WTHR) is in it, so that it passes."""
+    rows = """Activator ACTI FLOR FURN TACT; ActorBase NPC_; ActorValue AVIF; AffinityEvent AFFE; Armor ARMO; Book BOOK;
+        Cell CELL; Challenge CHAL; CombatStyle CSTY; ConditionForm CNDF; Container CONT; Curve CURV; EffectShader EFSH;
+        Explosion EXPL; Faction FACT; FormList FLST; Furniture FURN; GameplayOption GPOF; GlobalVariable GLOB;
+        Hazard HAZD; Idle IDLE; ImageSpaceModifier IMAD; Key KEYM; Keyword KYWD LCRT; LeveledItem LVLI;
+        LeveledSpaceshipBase LVLB; Location LCTN; LocationRefType LCRT; MagicEffect MGEF; Message MESG;
+        MiscObject MISC COBJ KEYM; MovableStatic MSTT; MusicType MUSC; ObjectMod OMOD; Outfit OTFT; Package PACK;
+        PackIn PKIN; Perk PERK; Potion ALCH; Projectile PROJ; Quest QUST; Race RACE; Resource IRES; Scene SCEN;
+        SpaceshipBase GBFM; Spell SPEL; Static STAT MSTT SCOL; TerminalMenu TMLM; Topic DIAL; VisualEffect ARTO;
+        VoiceType VTYP; Weapon WEAP; Weather WTHS WTHR; WwiseEvent WWED; Actor ACHR"""
+    table = {row.split()[0].lower(): set(row.split()[1:]) for row in rows.split(";")}
+    return {**table, "objectreference": PLACED, "spaceshipreference": PLACED}
+
+
+SCRIPT_RECORDS = _script_records()
+
+
 class PluginError(Exception):
     """The file is damaged or isn't a plugin."""
 

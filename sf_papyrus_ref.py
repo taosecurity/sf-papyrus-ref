@@ -947,7 +947,6 @@ def params_problem(params, args):
 
 
 # The game's own scripts that extend ObjectReference, for a check without a build-local cache.
-REFERENCE_SCRIPTS = {"objectreference", "actor", "spaceshipreference"}
 # Papyrus's own types, which are no scripts. A compiled If on an object casts it to Bool.
 BUILT_IN_TYPES = {"bool", "int", "float", "string", "var"}
 
@@ -1151,10 +1150,14 @@ class Checker:
                                                  ("plugin name", not isinstance(plugin, str))) if bad)
             self.forms_skipped.append({**row, "reason": f"its {what} is not a constant in this script"})
             return
-        chain = [] if cast.lower() in BUILT_IN_TYPES else self.known.chain_of(cast, own)
-        placed = any(s.lower() in REFERENCE_SCRIPTS for s in chain)
-        lost = "" if placed or not chain or self.known.known_script(chain[-1]) else chain[-1]
-        self.form_calls.append((row, cast if placed or lost else "", lost))
+        chain = [] if cast.lower() in BUILT_IN_TYPES | {"form", "scriptobject"} else self.known.chain_of(cast, own)
+        # The record types the cast takes, None when it takes any, or why that is not known.
+        takes = next((pluginread.SCRIPT_RECORDS[s.lower()] for s in chain if s.lower() in pluginread.SCRIPT_RECORDS), None)
+        if chain and not takes:
+            takes = f"which record types {cast} can be is not known"
+            if not self.known.known_script(chain[-1]):
+                takes += f", because {chain[-1]} was not found"
+        self.form_calls.append((row, cast, takes))
 
     def look_up_forms(self, plugins):
         """(findings, errors) for the noted calls. Each plugin is read once."""
@@ -1172,7 +1175,7 @@ class Checker:
                 errors.append(str(e) if isinstance(e, pluginread.PluginError) else f"{e.filename}: {e.strerror or e}")
                 found[key] = f"{name} could not be read"
         calls, self.form_calls = self.form_calls, []
-        for row, cast, lost in calls:
+        for row, cast, takes in calls:
             hits, plugin = found[row["plugin"].lower()], row["plugin"]
             if isinstance(hits, str):
                 self.forms_skipped.append({**row, "reason": hits})
@@ -1183,11 +1186,10 @@ class Checker:
                 self.forms_skipped.append({**row, "reason": "the game itself holds IDs below 0x800, such as the "
                                                             "player's (0x14), and they are in no plugin"})
                 continue
-            if lost and sig and not owner and not deleted and sig not in pluginread.PLACED:
-                self.forms_skipped.append({**row, "reason": f"its ID holds record type {sig}, and whether {cast} extends "
-                                                            f"ObjectReference is not known, because {lost} was not found"})
+            if isinstance(takes, str) and sig and not owner and not deleted:
+                self.forms_skipped.append({**row, "reason": f"its ID holds record type {sig}, and {takes}"})
                 continue
-            self.form_calls.append(({**row, "record_type": sig}, cast, lost))
+            self.form_calls.append(({**row, "record_type": sig}, cast, takes))
             if not sig:
                 rule, why = "form-missing", f"returns None: {plugin} has no record with that ID"
             elif owner:
@@ -1195,9 +1197,12 @@ class Checker:
                                              f"{owner}. Name {owner} instead")
             elif deleted:
                 rule, why = "form-deleted", f"names a deleted record: {plugin} marks that {sig} record as deleted"
-            elif cast and sig not in pluginread.PLACED:
+            elif takes and takes <= pluginread.PLACED and sig not in pluginread.PLACED:
                 rule, why = "form-not-placed", (f"as {cast} gives None: that ID holds record type {sig}, not a reference "
                                                 "placed in the world")
+            elif takes and sig not in takes:
+                rule, why = "form-wrong-type", (f"as {cast} gives None: that ID holds record type {sig}, not "
+                                                + " or ".join(", ".join(sorted(takes)).rsplit(", ", 1)))
             else:
                 continue
             if "game.getformfromfile" not in self.allow:
