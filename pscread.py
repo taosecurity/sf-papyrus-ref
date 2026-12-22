@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: 2026 Richard Bejtlich
-"""Read Papyrus source (.psc) text: the declarations (for build-local) and the calls (for check).
+"""Read Papyrus source (.psc) text: the declarations (for build-local), the calls (for check and callers) and the
+uses of one name (for callers --quest).
 
 This is a light reader, not a compiler. It removes comments and strings, joins continued lines, and then reads
 one logical line at a time. It understands Scriptname, Function, Event, Struct, State, Property and variable
@@ -146,8 +147,8 @@ CALL_RE = re.compile(rf"(?:(?P<pre>(?:\bas\s+(?P<cast>{TYPE})\s*\)|(?<!\w)(?P<ob
 def read_calls(text):
     """The script's name, parent and every call it makes:
     {'name', 'extends', 'own': {lowercase names declared here}, 'imports': [Import lines], 'calls': [call]}.
-    Each call: {'line', 'name', 'target': ('static'|'var'|'cast'|'self'|'parent'|'unknown', text), 'loop': bool,
-    'types': {variable -> type} in scope}."""
+    Each call: {'line', 'function': the function or event it is in, 'name', 'target':
+    ('static'|'var'|'cast'|'self'|'parent'|'unknown', text), 'loop': bool, 'types': {variable -> type} in scope}."""
     info = {"name": "", "extends": "", "own": set(), "imports": [], "calls": []}
     script_vars, fn_vars = {}, {}
     depth = 0
@@ -177,7 +178,7 @@ def read_calls(text):
         m = PROP_RE.match(line) or VAR_RE.match(line)
         if m and m.group("type").lower().rstrip("[]") not in KEYWORDS and m.group("name").lower() not in KEYWORDS:
             script_vars[m.group("name").lower()] = m.group("type")
-    in_fn = False
+    in_fn, fn_name = False, ""
     for num, line in lines:
         low = line.strip().lower()
         if SCRIPTNAME_RE.match(line):
@@ -185,7 +186,7 @@ def read_calls(text):
         m = DECL_RE.match(line)
         if m:
             in_fn = not re.search(r"(?i)\bnative\b", split_params(line[m.start("name"):])[1])
-            fn_vars = {}
+            fn_vars, fn_name = {}, m.group("name")
             depth = 0
             params, _ = split_params(line[m.start("name"):])
             for p in params.split(","):
@@ -229,8 +230,34 @@ def read_calls(text):
                 target = ("unknown", "")
             else:
                 target = ("self", "")
-            info["calls"].append({"line": num, "name": name, "target": target, "loop": depth > 0,
+            info["calls"].append({"line": num, "function": fn_name, "name": name, "target": target, "loop": depth > 0,
                                   "types": {**script_vars, **fn_vars}})
         if re.match(r"(?i)^endwhile\b", low):
             depth = max(0, depth - 1)
     return info
+
+
+def read_uses(text, name):
+    """Where a script uses a property or variable called `name`: [(line, function, call)], in file order.
+    `call` is the function called on it (also through a cast), or "" when the statement only mentions it. A script
+    that declares the name and never uses it gives one entry with an empty function."""
+    use = re.compile(rf"(?i)(?<![\w:]){re.escape(name)}(?![\w:])"
+                     rf"(?:(?:\s+as\s+{TYPE}\s*\))?\s*\.\s*(?P<call>{IDENT})\s*\()?")
+    out, declared, fn_name = [], None, ""
+    for num, line in clean(text):
+        m = DECL_RE.match(line)
+        if m:
+            native = re.search(r"(?i)\bnative\b", split_params(line[m.start("name"):])[1])
+            fn_name = "" if native else m.group("name")
+        elif re.match(r"(?i)^\s*(endfunction|endevent)\b", line):
+            fn_name = ""
+        elif fn_name:
+            for u in use.finditer(line):
+                entry = (num, fn_name, u.group("call") or "")
+                if entry not in out:
+                    out.append(entry)
+        else:
+            m = PROP_RE.match(line) or VAR_RE.match(line)
+            if m and m.group("name").lower() == name.lower() and declared is None:
+                declared = num
+    return out if out or declared is None else [(declared, "", "")]

@@ -1,0 +1,178 @@
+# SPDX-License-Identifier: MIT
+# SPDX-FileCopyrightText: 2026 Richard Bejtlich
+"""Tests for the callers command, on made-up scripts. Run: python -I -m unittest discover -s tests"""
+import contextlib
+import importlib.util
+import io
+import json
+import os
+import tempfile
+import unittest
+import zipfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+spec = importlib.util.spec_from_file_location("sf_papyrus_ref", os.path.join(ROOT, "sf_papyrus_ref.py"))
+ref_mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(ref_mod)
+
+SOURCES = {
+    "SfprRoles.psc": "Scriptname SfprRoles extends Quest\n\nFunction SetReady(Actor akWho)\nEndFunction\n"
+                     "Function Reset()\n  setready(None)\nEndFunction\n",
+    "SfprCrew.psc": "Scriptname SfprCrew extends SfprRoles\n",
+    "SfprOther.psc": "Scriptname SfprOther extends Quest\nFunction SetReady(Actor akWho)\nEndFunction\n",
+    "SfprUser.psc": "Scriptname SfprUser extends Quest\n"          # 1
+                    "SfprCrew Property Crew Auto\n"                # 2
+                    "SfprOther Property Other Auto\n"              # 3
+                    "SfprHolder Property Holder Auto\n"            # 4
+                    "Form[] Property Things Auto\n"                # 5
+                    "Event OnQuestInit()\n"                        # 6
+                    "  Crew.SetReady(None) ; SetReady(None)\n"     # 7
+                    "  Other.SetReady(None)\n"                     # 8
+                    "  Holder.Crew.SetReady(None)\n"               # 9: the type of Holder.Crew is not known
+                    "  Debug.Trace(\"Crew.SetReady(None)\")\n"     # 10
+                    "  (Other as SfprCrew).SetReady( \\\n    None)\n"  # 11, 12
+                    "  Things.Find(None)\n"                        # 13
+                    "EndEvent\n",
+    "Fragments/Quests/QF_SfprQuest01_0100ABCD.psc":
+        "Scriptname Fragments:Quests:QF_SfprQuest01_0100ABCD extends Quest\n"
+        "Function Fragment_Stage_0010_Item_00()\n  SfprQuest02.SetStage(20)\nEndFunction\n"
+        "Quest Property SfprQuest02 Auto\n",
+    "SfprHolder.psc": "Scriptname SfprHolder extends Quest\nQuest Property SfprQuest01 Auto\n",
+    "SfprStarter.psc": "Scriptname SfprStarter extends Quest\nQuest Property SfprQuest01 Auto\n"
+                       "Function Go()\n  ; SfprQuest01.Stop()\n  (SfprQuest01 as SfprRoles).SetReady(None)\n"
+                       "  If SfprQuest01\n    SfprQuest01.Start()\n  EndIf\nEndFunction\n",
+}
+
+
+def run(*argv):
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = ref_mod.main(["callers", *argv, "--quiet"])
+    return code, out.getvalue(), err.getvalue()
+
+
+class Callers(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        cls.src = os.path.join(cls.tmp.name, "my sources")
+        cls.zip = os.path.join(cls.tmp.name, "sources.zip")
+        with zipfile.ZipFile(cls.zip, "w") as z:
+            for rel, text in SOURCES.items():
+                p = os.path.join(cls.src, rel)
+                os.makedirs(os.path.dirname(p), exist_ok=True)
+                with open(p, "w", encoding="utf-8") as f:
+                    f.write(text)
+                z.writestr(rel, text)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def rows(self, *argv, sources=None):
+        code, out, err = run(*argv, "--sources", sources or self.src, "--no-local", "--json")
+        self.assertEqual(err, "")
+        return code, json.loads(out)
+
+    def where(self, *argv, **kw):
+        _, j = self.rows(*argv, **kw)
+        return [(r["script"], r["line"], r["function"], r["calls"], r["confidence"]) for r in j["results"]]
+
+    ROLES = [("SfprRoles", 6, "Reset", "SfprRoles.SetReady", "exact"),
+             ("SfprStarter", 5, "Go", "SfprRoles.SetReady", "exact"),
+             ("SfprUser", 7, "OnQuestInit", "SfprRoles.SetReady", "exact"),
+             ("SfprUser", 9, "OnQuestInit", "SetReady", "name only"),
+             ("SfprUser", 11, "OnQuestInit", "SfprRoles.SetReady", "exact")]
+
+    def test_name_finds_every_script_and_no_comment_or_string(self):
+        got = self.where("setready")
+        self.assertEqual(sorted(got), sorted(self.ROLES + [("SfprUser", 8, "OnQuestInit", "SfprOther.SetReady", "exact")]))
+
+    def test_script_name_leaves_out_another_script_s_function(self):
+        self.assertEqual(sorted(self.where("SfprRoles.SetReady")), self.ROLES)
+
+    def test_inherited_function_is_searched_on_its_parent_and_says_so(self):
+        _, j = self.rows("SfprCrew.SetReady")
+        self.assertEqual(j["count"], len(self.ROLES))
+        self.assertIn("SfprCrew inherits SetReady from SfprRoles", j["note"])
+        self.assertIn("SfprCrew", [r["on_type"] for r in j["results"]])
+
+    def test_zip_gives_the_same_as_the_folder(self):
+        self.assertEqual(self.where("SetReady"), self.where("SetReady", sources=self.zip))
+
+    def test_array_function_is_not_the_element_s(self):
+        self.assertEqual(self.where("Find"), [("SfprUser", 13, "OnQuestInit", "Array.Find", "exact")])
+
+    def test_parent_from_the_cache_for_a_mod_folder(self):
+        """A mod's own folder lacks its parent scripts; build-local's cache fills them in."""
+        cache = os.path.join(self.tmp.name, "local.json")
+        mod = os.path.join(self.tmp.name, "mod")
+        os.makedirs(mod)
+        with open(os.path.join(mod, "SfprMod.psc"), "w", encoding="utf-8") as f:
+            f.write("Scriptname SfprMod extends SfprCrew\nFunction Go()\n  SetReady(None)\nEndFunction\n")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(ref_mod.main(["build-local", "--sources", self.src, "--cache", cache, "--quiet"]), 0)
+        code, out, _ = run("SfprRoles.SetReady", "--sources", mod, "--cache", cache)
+        self.assertEqual(code, 0)
+        self.assertIn("SfprMod.psc:3: Go calls SfprRoles.SetReady on SfprMod\n", out)
+
+    def test_quest_uses(self):
+        _, j = self.rows("--quest", "sfprquest01")
+        self.assertEqual([(r["script"].rpartition(":")[2], r["line"], r["function"], r["use"], r["calls"])
+                          for r in j["results"]],
+                         [("SfprHolder", 2, "", "declaration only", ""),
+                          ("SfprStarter", 5, "Go", "call", "SetReady"),
+                          ("SfprStarter", 6, "Go", "mention", ""),
+                          ("SfprStarter", 7, "Go", "call", "Start"),
+                          ("QF_SfprQuest01_0100ABCD", 1, "", "fragment script", "")])
+
+    def test_text_output_counts_and_no_source_line_unless_asked(self):
+        code, out, _ = run("SetReady", "--sources", self.src, "--no-local")
+        self.assertEqual(code, 0)
+        lines = out.splitlines()
+        self.assertIn("SfprUser.psc:9: OnQuestInit calls SetReady [name only]", lines)
+        self.assertEqual(len(lines) - 1, 6)
+        self.assertIn("found 6 calls to SetReady in 3 scripts, 1 matched by name only.", lines[-1])
+        self.assertNotIn("Crew.SetReady(None)", out)
+        _, out, _ = run("SetReady", "--sources", self.src, "--no-local", "--show-source")
+        self.assertIn("    Crew.SetReady(None) ; SetReady(None)\n", out)
+        self.assertIn("    (Other as SfprCrew).SetReady( \\ None)\n", out)
+
+    def test_nothing_found_exits_1(self):
+        code, out, _ = run("SfprRoles.SetRedy", "--sources", self.src, "--no-local")
+        self.assertEqual(code, 1)
+        self.assertIn("have no function SetRedy. Did you mean: SetReady?", out)
+        code, out, _ = run("NoSuchScript.SetReady", "--sources", self.src, "--no-local")
+        self.assertEqual(code, 1)
+        self.assertIn("no script named NoSuchScript", out)
+        code, out, _ = run("--quest", "SfprQuest99", "--sources", self.src, "--no-local")
+        self.assertEqual(code, 1)
+        self.assertIn("found 0 uses of SfprQuest99.", out)
+
+    def test_bad_arguments_exit_2(self):
+        empty = os.path.join(self.tmp.name, "empty")
+        os.makedirs(empty)
+        bad = os.path.join(self.tmp.name, "bad.zip")
+        with open(bad, "w") as f:
+            f.write("not a zip")
+        for argv, want in (((), "one thing to search for"), (("SetReady", "--quest", "Q"), "one thing to search for"),
+                           (("SetReady()",), "without parentheses"), (("--quest", "A.B"), "not a quest EditorID"),
+                           (("--quest", ""), "not a quest EditorID"),
+                           (("SetReady", "--sources", empty), "no .psc scripts"),
+                           (("SetReady", "--sources", bad), "could not read the sources"),
+                           (("SetReady", "--sources", empty + "x"), "does not exist")):
+            code, _, err = run(*argv, "--no-local")
+            self.assertEqual(code, 2, argv)
+            self.assertIn(want, err)
+
+    def test_names_from_a_file_cannot_fake_a_line(self):
+        z = os.path.join(self.tmp.name, "odd.zip")
+        with zipfile.ZipFile(z, "w") as f:
+            f.writestr("a\n\x1b[31mb.psc", SOURCES["SfprRoles.psc"])
+        _, out, _ = run("SetReady", "--sources", z, "--no-local")
+        self.assertEqual(len(out.splitlines()), 2)
+        self.assertNotIn("\x1b", out)
+
+
+if __name__ == "__main__":
+    unittest.main()

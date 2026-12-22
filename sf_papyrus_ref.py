@@ -15,6 +15,8 @@
                                                                identical, changed or not from the CK
   python -I sf_papyrus_ref.py check <files or folders>        BetaOnly, DebugOnly and Latent-in-a-loop calls in
                                                                .psc or .pex scripts
+  python -I sf_papyrus_ref.py callers <Name | Script.Name>    what calls a function in YOUR Creation Kit's sources
+  python -I sf_papyrus_ref.py callers --quest <EditorID>      the scripts there that use a quest, and what they do
 
 Flags: latent, nondelayed, debugonly, betaonly, invsafe (Latent, Non-delayed, DebugOnly, BetaOnly, Inventory-safe).
 
@@ -22,10 +24,11 @@ Options (after the command): --json (machine-readable output), --quiet (no bylin
 --log <file> (log to a file), --data <file> (another official-names.json), --cache <file> (the local cache;
 default %LOCALAPPDATA%\\sf-papyrus-ref\\local.json, or ~/.cache/sf-papyrus-ref/local.json), --no-local.
 check also takes --allow Script.Name (never report it), --creations (DebugOnly is an error, except the Debug logging and on-screen calls such as Debug.Trace, Debug.TraceUser, Debug.Notification and Debug.MessageBox) and --strict.
+callers also takes --sources <folder or zip> and --show-source (print each source line too).
 
 The shipped list holds names, flags and links to the official Creation Kit wiki only. It never guesses: a name
 that is not in the list is reported as not found, with near matches. Signatures come only from your own sources.
-Exit codes: lookup and script 0 found, 1 not found; list 0 matched, 1 none; check 0 no errors (warnings are printed), 1 errors found;
+Exit codes: lookup and script 0 found, 1 not found; list and callers 0 matched, 1 none; check 0 no errors (warnings are printed), 1 errors found;
 compare 0 all identical, 1 some changed or not from the CK;
 2 bad arguments, an unreadable data file or script, or no sources found.
 It only reads files. It writes only the local cache (build-local), the site folder (html) and the --log file.
@@ -186,9 +189,10 @@ def iter_sources(path, include_fragments=False):
                     yield rel, fh.read()
 
 
-def build_cache(path, include_fragments=False):
+def read_scripts(sources):
+    """{lowercase script name: its declarations and file} for (relative name, text) pairs."""
     scripts = {}
-    for rel, text in iter_sources(path, include_fragments):
+    for rel, text in sources:
         d = pscread.read_declarations(text)
         if not d["name"]:
             log.debug("Skipped %s: no Scriptname line", rel)
@@ -199,6 +203,11 @@ def build_cache(path, include_fragments=False):
             continue
         d["file"] = rel.replace("\\", "/")
         scripts[key] = d
+    return scripts
+
+
+def build_cache(path, include_fragments=False):
+    scripts = read_scripts(iter_sources(path, include_fragments))
     return {"format": 1, "kind": "sf-papyrus-ref local cache",
             "note": "Read from your own Creation Kit script sources. Keep it on this machine; do not share it.",
             "sources": os.path.abspath(path), "built": datetime.datetime.now().isoformat(timespec="seconds"),
@@ -811,6 +820,11 @@ class Checker:
     def known_script(self, name):
         return bool(self.ref.script_name(name)) or name.lower() in self.local.scripts
 
+    def spelled(self, script):
+        """A script's name as its own source or the official list spells it."""
+        s = self.local.scripts.get(script.lower())
+        return s["name"] if s else self.ref.script_name(script) or script
+
     def flags_on(self, script, name):
         """(flags, exists) for script.name from the official list and the local cache."""
         flags, exists = set(), False
@@ -895,6 +909,25 @@ class Checker:
                         "confidence": conf, "message": f"{call} {text}"})
         return out
 
+    def target_chain(self, own, call, where):
+        """Type chain of the object a call from read_calls is made on; empty when its type is not known."""
+        kind, val = call["target"]
+        if kind == "self":
+            return self.chain_of(own[0], own)
+        if kind == "parent":
+            return self.local.chain(own[1]) if own[1] else []
+        if kind == "cast":
+            return self.chain_of(val, own)
+        if kind == "var":
+            base = val.rstrip("[]")
+            if base.lower() in call["types"]:
+                t = call["types"][base.lower()]
+                return self.chain_of(t.rstrip("[]") if val.endswith("[]") else t, own)
+            if self.known_script(base) or base.lower() == own[0].lower():
+                return self.chain_of(base, own)
+            log.debug("%s:%d: type of %s not known; matching %s by name", where, call["line"], base, call["name"])
+        return []
+
     def check_psc(self, path, text):
         info = pscread.read_calls(text)
         own = (info["name"] or os.path.splitext(os.path.basename(path))[0], info["extends"])
@@ -906,28 +939,9 @@ class Checker:
                 cands = self.resolve_bare(self.chain_of(own[0], own), info["imports"], c["name"])
                 findings += self.judge(path, c["line"], c["name"], cands, c["loop"])
                 continue
-            if kind == "self":
-                if c["name"].lower() in info["own"]:
-                    continue
-                chain = self.chain_of(own[0], own)
-            elif kind == "parent":
-                chain = self.local.chain(own[1]) if own[1] else []
-            elif kind == "cast":
-                chain = self.chain_of(val, own)
-            elif kind == "var":
-                base = val.rstrip("[]")
-                if base.lower() == own[0].lower() and not val.endswith("[]") and c["name"].lower() in info["own"]:
-                    continue  # OwnScript.Name(): the script's own function, not an official one of that name
-                if base.lower() in c["types"]:
-                    t = c["types"][base.lower()]
-                    chain = self.chain_of(t.rstrip("[]") if val.endswith("[]") else t, own)
-                elif self.known_script(base) or base.lower() == own[0].lower():
-                    chain = self.chain_of(base, own)
-                else:
-                    log.debug("%s:%d: type of %s not known; matching %s by name", path, c["line"], base, c["name"])
-                    chain = []
-            else:
-                chain = []
+            if (kind == "self" or kind == "var" and val.lower() == own[0].lower()) and c["name"].lower() in info["own"]:
+                continue  # Name(), Self.Name() or OwnScript.Name(): the script's own function, not an official one
+            chain = self.target_chain(own, c, path)
             findings += self.judge(path, c["line"], c["name"], self.resolve(chain, c["name"]), c["loop"])
         return findings
 
@@ -1030,6 +1044,158 @@ def cmd_check(ref, a):
     if errors:
         return 2
     return 1 if any(x["severity"] == "error" for x in findings) else 0
+
+
+# ------------------------------------------------------------------ callers (search the user's own sources)
+
+def source_line(text, num):
+    """The physical line `num` of a source, with the lines a trailing backslash joins to it."""
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    out = lines[num - 1:num]
+    while out and out[-1].rstrip().endswith("\\") and num < len(lines):
+        out.append(lines[num])
+        num += 1
+    return " ".join(x.strip() for x in out)
+
+
+def called_on(ch, own, info, call, where):
+    """(declaring script, the object's type) for one call; ("", type or "") when no known script declares it."""
+    kind, val = call["target"]
+    obj = val if kind == "cast" else call["types"].get(val.lower(), "") if kind == "var" else ""
+    if obj.endswith("[]"):
+        return "Array", obj  # Find, Add, Clear ...: a function of the array itself, not of what it holds
+    chain = ch.target_chain(own, call, where)
+    for s in chain + (info["imports"] if kind == "self" else []):
+        if ch.flags_on(s, call["name"])[1]:
+            return s, chain[0] if s in chain else s
+    return "", chain[0] if chain else ""
+
+
+def find_callers(ch, texts, declarer, name):
+    """One row for each call to `name` in the sources: every script's when declarer is "", else the calls that
+    reach declarer's function. A call whose declaring script can't be worked out is kept, marked "name only"."""
+    rows = []
+    for rel, text in texts:
+        if name.lower() not in text.lower():
+            continue
+        info = pscread.read_calls(text)
+        own = (info["name"] or os.path.splitext(os.path.basename(rel))[0], info["extends"])
+        for c in info["calls"]:
+            if c["name"].lower() != name.lower():
+                continue
+            on, typ = called_on(ch, own, info, c, rel)
+            if declarer and on and on.lower() != declarer.lower():
+                continue
+            rows.append({"file": rel.replace("\\", "/"), "line": c["line"], "script": own[0],
+                         "function": c["function"], "calls": f"{ch.spelled(on)}.{name}" if on else name,
+                         "on_type": ch.spelled(typ), "confidence": "exact" if on else "name only"})
+    return rows
+
+
+def find_quest_uses(texts, quest):
+    """One row for each statement that uses a property or variable named after the quest, and one for each
+    fragment script the Creation Kit named after it (QF_<quest>_<FormID>)."""
+    own = re.compile(rf"(?i)[a-z]+_{re.escape(quest)}_[0-9a-f]{{8}}(?:_\d+)?")
+    rows = []
+    for rel, text in texts:
+        if quest.lower() not in text.lower():
+            continue
+        script = pscread.read_declarations(text)["name"] or os.path.splitext(os.path.basename(rel))[0]
+        row = {"file": rel.replace("\\", "/"), "script": script}
+        if own.fullmatch(script.rpartition(":")[2]):
+            rows.append({**row, "line": 1, "function": "", "use": "fragment script", "calls": ""})
+        for line, fn, call in pscread.read_uses(text, quest):
+            use = "call" if call else "mention" if fn else "declaration only"
+            rows.append({**row, "line": line, "function": fn, "use": use, "calls": call})
+    return rows
+
+
+def cmd_callers(ref, a):
+    query = a.quest if a.quest is not None else a.name
+    if (a.name is None) == (a.quest is None):
+        print("Error: give callers one thing to search for: a function (Name or Script.Name), or --quest <EditorID>.",
+              file=sys.stderr)
+        return 2
+    script, _, name = query.strip().rpartition(".")
+    if not re.fullmatch(pscread.IDENT, name) or (script and (a.quest or not re.fullmatch(
+            rf"(?:{pscread.IDENT}:)*{pscread.IDENT}", script))):
+        print(f"Error: {one_line(query)} is not a {'quest EditorID' if a.quest is not None else 'function name'}. "
+              + ("Pass one like MyQuest01." if a.quest is not None else "Pass Name or Script.Name, without "
+                 "parentheses, for example SetStage or Quest.SetStage."), file=sys.stderr)
+        return 2
+    path, code = sources_or_error(a.sources)
+    if not path:
+        return code
+    log.info("Reading script sources from %s", path)
+    try:
+        texts = list(iter_sources(path, include_fragments=True))
+    except (OSError, zipfile.BadZipFile) as e:
+        print(f"Error: could not read the sources {path} ({e}).", file=sys.stderr)
+        return 2
+    if not texts:
+        print(f"Error: no .psc scripts in {path}. Pass the folder that holds the scripts, or ContentResources.zip.",
+              file=sys.stderr)
+        return 2
+    declarer, note = "", ""
+    if a.quest is not None:
+        rows = find_quest_uses(texts, name)
+    else:
+        # The sources searched come first; the build-local cache only fills in parents a mod's folder lacks.
+        local = Local(None, use=False)
+        local.scripts = {**a.local.scripts, **read_scripts(texts)}
+        ch = Checker(ref, local)
+        if script:
+            declarer = next((s for s in ch.chain_of(script) if ch.flags_on(s, name)[1]), "")
+            if not declarer:
+                known = ch.known_script(script)
+                pool = [m["name"] for s in local.chain(script) for m in local.scripts.get(s.lower(), {}).get("members", [])]
+                near = difflib.get_close_matches(name, pool, n=5) if known else difflib.get_close_matches(
+                    script, sorted({s["name"] for s in local.scripts.values()} | set(ref.scripts.values())), n=5)
+                note = (f"{ch.spelled(script)} and its parents have no function {name}" if known else
+                        f"no script named {script} in the sources or on the official list")
+                note += "." + (" Did you mean: " + ", ".join(near) + "?" if near else "")
+            elif declarer.lower() != script.lower():
+                note = f"{ch.spelled(script)} inherits {name} from {ch.spelled(declarer)}, so this lists every call to that one."
+        spellings = [m["name"] for s in ([local.scripts[declarer.lower()]] if declarer.lower() in local.scripts
+                                         else local.scripts.values())
+                     for m in s["members"] if m["name"].lower() == name.lower()]
+        spellings += [e["name"] for e in ref.by_name.get(name.lower(), [])]
+        rows = [] if script and not declarer else find_callers(ch, texts, declarer, (spellings or [name])[0])
+    if a.show_source:
+        by_file = {rel.replace("\\", "/"): text for rel, text in texts}
+        for r in rows:
+            r["source"] = source_line(by_file[r["file"]], r["line"])
+    n_scripts, by_name = len({r["file"] for r in rows}), sum(r.get("confidence") == "name only" for r in rows)
+    if a.json:
+        out_json({**meta(ref), "query": query.strip(), "kind": "quest" if a.quest is not None else "function",
+                  "sources": os.path.abspath(path), "scripts_read": len(texts), "count": len(rows),
+                  "scripts_found": n_scripts, "name_only": by_name, "note": note, "results": rows})
+        return 0 if rows else 1
+    if note:
+        print(one_line(note))
+    for r in rows:
+        if a.quest is None:
+            what = f"{r['function']} calls {r['calls']}"
+            if r["on_type"] and r["on_type"].lower() != r["calls"].rpartition(".")[0].lower():
+                what += f" on {r['on_type']}"
+            what += " [name only]" if r["confidence"] == "name only" else ""
+        else:
+            what = {"call": f"{r['function']} calls {name}.{r['calls']}", "mention": f"{r['function']} uses {name}",
+                    "declaration only": f"declares {name} and never uses it",
+                    "fragment script": f"fragment script named after {name}"}[r["use"]]
+        print(one_line(f"{r['file']}:{r['line']}: {what}"))
+        if a.show_source:
+            print("    " + one_line(r["source"]))
+    def many(k, word):
+        return f"{k} {word}" + ("" if k == 1 else "s")
+    found = many(len(rows), "call" if a.quest is None else "use") + (" to " if a.quest is None else " of ") + one_line(query.strip())
+    print(f"It read {many(len(texts), 'script')} from {path} and found {found}"
+          + (f" in {many(n_scripts, 'script')}" if rows else "")
+          + (f", {by_name} matched by name only" if by_name else "") + ".")
+    if a.quest is not None:
+        print("It matches the quest's EditorID as a property or variable name. A script can hold the quest under "
+              "another name, which only the plugin shows.")
+    return 0 if rows else 1
 
 
 # ------------------------------------------------------------------ MCP server (stdio, read-only)
@@ -1288,6 +1454,13 @@ def parser():
     p.add_argument("--creations", action="store_true", help="report DebugOnly calls as errors (console players), except the Debug logging and on-screen calls (Debug.Trace, Debug.TraceUser, Debug.Notification, Debug.MessageBox ...), which stay warnings")
     p.add_argument("--strict", action="store_true",
                    help="also report a name-only match when only some scripts with that name carry the flag")
+    p = sub.add_parser("callers", parents=[common],
+                       help="find what calls a function, or uses a quest, in your own Creation Kit script sources")
+    p.add_argument("name", nargs="?", help="Name or Script.Name, for example SetStage or Quest.SetStage")
+    p.add_argument("--quest", metavar="EDITORID", help="find the scripts that use this quest instead")
+    p.add_argument("--sources", help="a folder of .psc files or the CK's ContentResources.zip (default: found)")
+    p.add_argument("--show-source", action="store_true",
+                   help="also print each source line (it is the script author's text: keep it on your PC)")
     sub.add_parser("mcp", parents=[common], help="run as a read-only MCP server on stdin and stdout (for AI agents)")
     return ap
 
@@ -1320,7 +1493,7 @@ def main(argv=None):
     a.local = Local(a.cache, use=not a.no_local and a.cmd != "build-local")
     return {"lookup": cmd_lookup, "script": cmd_script, "list": cmd_list, "data": cmd_data,
             "build-local": cmd_build_local, "diff": cmd_diff, "html": cmd_html, "compare": cmd_compare,
-            "check": cmd_check, "mcp": cmd_mcp}[a.cmd](ref, a)
+            "check": cmd_check, "callers": cmd_callers, "mcp": cmd_mcp}[a.cmd](ref, a)
 
 
 def run():
