@@ -207,7 +207,7 @@ def read_scripts(sources, broken):
     script that could be read in part only."""
     scripts = {}
     for rel, text in sources:
-        why = pscread.unclosed_struct(text)
+        why = pscread.unreadable(text)
         if why:
             broken.append(f"{rel}:{why}")
         d = pscread.read_declarations(text)
@@ -890,7 +890,7 @@ def read_library(*paths):
                 found = pex_declarations(data, f)
             else:
                 text = data.decode("utf-8-sig", "replace")
-                why = pscread.unclosed_struct(text)
+                why = pscread.unreadable(text)
                 if why:
                     errors.append(f"{f}:{why}")
                     continue
@@ -1389,7 +1389,7 @@ class Checker:
                 elif f.lower().endswith(".psc"):
                     with open(f, encoding="utf-8-sig", errors="replace") as fh:
                         text = fh.read()
-                    why = pscread.unclosed_struct(text)
+                    why = pscread.unreadable(text)
                     if why:
                         errors.append(f"{f}:{why}")
                     else:

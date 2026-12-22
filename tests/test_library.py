@@ -178,6 +178,39 @@ class Library(unittest.TestCase):
         self.assertIn("SfprThing.psc:2: Struct SfprPair has no EndStruct", doc["errors"][0])
         self.assertNotIn("SfprThing.Spin", [r[2] for r in rows])
 
+    def test_a_struct_line_or_a_comment_that_cannot_be_read_is_an_error(self):
+        """None of these compiles, and each one changes or hides what comes after it."""
+        go = "Function Go()\n  SfprLib.Gone()\nEndFunction\n"
+        body = "  Quest Helper\nEndStruct\n" + go
+        struct, comment = "this Struct line can't be read", "a block comment (;/) is never closed"
+        path = os.path.join(self.user, "SfprUser.psc")
+        for name, rest, want in (
+                ("no name", "Struct\n" + body, f"2: {struct}"), ("an extra word", "Struct Pair Hidden\n" + body, f"2: {struct}"),
+                ("a doc comment glued in", "Struct{x}Pair\n" + body, f"2: {struct}"),
+                ("a comment never closed", go + ";/ notes\n" + go, f"5: {comment}"),
+                ("a comment never closed, inside a struct", "Struct Pair\n  ;/\nEndStruct\n" + go, f"3: {comment}")):
+            with self.subTest(name):
+                write(self.user, {"SfprUser.psc": "Scriptname SfprUser extends Quest\n" + rest})
+                code, out, err = run(self.user)
+                self.assertEqual(code, 2)
+                self.assertIn(f"Error: {path}:{want}", err)
+                self.assertIn("1 file could not be read.", out)
+        write(self.lib, {"SfprThing.psc": "Scriptname SfprThing\n;/\nFunction Spin(float speed)\nEndFunction\n"})
+        write(self.user, {"SfprUser.psc": "Scriptname SfprUser extends Quest\n" + go})
+        code, doc, _ = self.found()
+        self.assertEqual((code, len(doc["errors"])), (2, 1))
+        self.assertIn(f"SfprThing.psc:2: {comment}", doc["errors"][0])
+
+    def test_text_that_only_looks_like_a_bad_struct_or_comment_is_read(self):
+        write(self.user, {"SfprUser.psc": "Scriptname SfprUser extends Quest\n"
+                                          "Struct Pair {about}\n  Int Size\nEndStruct\n"
+                                          "Struct PairTwo;/ x /;\n  Int Size\nEndStruct\n"
+                                          "Structure Property Kept Auto\n; ;/ a line comment\n{ ;/ in a doc comment }\n"
+                                          "Function Go()\n  Structure s\n  Debug.Trace(\";/ in a string\")\n"
+                                          "EndFunction\n"})
+        code, out, err = run(self.user)
+        self.assertEqual((code, err), (0, ""), out)
+
     def test_a_struct_is_not_a_function_of_its_name(self):
         """A struct and a function can share a name, in the library's script or in the one being checked."""
         struct, function = "Struct Data\n  Int Size\nEndStruct\n", "Function Data(int a)\nEndFunction\n"

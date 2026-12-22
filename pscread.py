@@ -27,15 +27,18 @@ VAR_RE = re.compile(rf"(?i)^\s*(?P<type>{TYPE})\s+(?P<name>{IDENT})\s*(?:=|$|\b(
 MEMBER_FLAGS = ("native", "global", "debugonly", "betaonly")
 
 
-def code_lines(text, keep_strings=False, strings=None):
+def code_lines(text, keep_strings=False, strings=None, doc="", unclosed=None):
     """The physical lines of a source without comments (and, unless keep_strings, string contents). strings is a list
-    that gets each string as written, quotes included: the nth "" in the result stands for the nth one."""
+    that gets each string as written, quotes included: the nth "" in the result stands for the nth one. doc stands in
+    for each {doc comment}, and unclosed is a list that gets the line number of a ;/ that no /; closes."""
     i, n = 0, len(text)
     buf = []
     while i < n:
         c = text[i]
         if c == ";" and text.startswith(";/", i):
             j = text.find("/;", i + 2)
+            if j < 0 and unclosed is not None:
+                unclosed.append(len(re.findall(r"\r\n|\r|\n", text[:i])) + 1)
             j = n if j < 0 else j + 2
             # The compiler reads such a comment as a space, so a line break in it doesn't end the statement.
             buf.append(" " + "\\\n" * text.count("\n", i, j))
@@ -46,7 +49,7 @@ def code_lines(text, keep_strings=False, strings=None):
         elif c == "{":
             j = text.find("}", i + 1)
             j = n if j < 0 else j + 1
-            buf.append("\n" * text.count("\n", i, j))
+            buf.append(doc + "\n" * text.count("\n", i, j))
             i = j
         elif c == '"':
             j = i + 1
@@ -62,11 +65,11 @@ def code_lines(text, keep_strings=False, strings=None):
     return "".join(buf).replace("\r\n", "\n").replace("\r", "\n").split("\n")
 
 
-def clean(text, keep_strings=False, strings=None):
+def clean(text, keep_strings=False, strings=None, doc=""):
     """The code_lines of a source with continued lines joined: [(line_number, text)], with the line number of each
     logical line's first physical line that holds code."""
     out, line, start = [], "", 0
-    for num, raw in enumerate(code_lines(text, keep_strings, strings), 1):
+    for num, raw in enumerate(code_lines(text, keep_strings, strings, doc), 1):
         if not line.strip():
             start = num
         s = raw.rstrip()
@@ -127,11 +130,27 @@ def split_args(s):
     return [] if parts == [""] else parts
 
 
-def unclosed_struct(text):
-    """What is wrong when a Struct has no EndStruct, starting with its line number, or "". The compiler refuses such a
-    script, and the readers below take the lines after it for the struct's members."""
+def unreadable(text):
+    """What is wrong when a script can't be read, starting with its line number, or "": a ;/ comment that is never
+    closed, a Struct line without a readable name, or a Struct with no EndStruct. The compiler refuses such a script,
+    and the readers below would lose the lines after it or take them for a struct's members."""
+    unclosed = []
+    if ";/" in text:
+        code_lines(text, unclosed=unclosed)
+    if unclosed:
+        return (f"{unclosed[0]}: a block comment (;/) is never closed, so what comes after it can't be read. Add the /; "
+                "that ends it.")
+    if "struct" not in text.lower():
+        return ""
+    # A {doc comment} glued between the words, as in Struct{x}Pair, is seen with {} in its place only.
+    bad = [num for num, line in clean(text)
+           if re.match(r"(?i)\s*struct\b", line) and not STRUCT_RE.match(line)]
+    bad += [num for num, line in clean(text, doc="{}") if re.match(r"(?i)\s*struct\{\}\w", line)]
+    if bad:
+        return (f"{min(bad)}: this Struct line can't be read, so the struct's members would be taken for the script's "
+                "own. Write it as Struct Name on a line of its own.")
     opened = None
-    for num, line in clean(text) if "struct" in text.lower() else ():
+    for num, line in clean(text):
         m = STRUCT_RE.match(line)
         if opened and (m or DECL_RE.match(line) or PROP_RE.match(line)):
             break

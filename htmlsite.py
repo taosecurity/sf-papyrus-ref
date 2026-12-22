@@ -131,7 +131,7 @@ def read_script(pscread, rel, text):
 def collect(pscread, sources, log):
     scripts = {}
     for rel, text in sources:
-        why = pscread.unclosed_struct(text)
+        why = pscread.unreadable(text)
         if why:
             log.warning("%s:%s", rel, why)
         s = read_script(pscread, rel, text)
