@@ -137,6 +137,6 @@ Each returns the same JSON as the matching command with `--json`, plus `exit_cod
 - **Don't share or commit the local cache.** It is made from Bethesda's script sources.
 - The shipped list holds names, flags and wiki links only. Without `build-local` there are no signatures, and inherited calls are matched by name. Findings marked `name only` are less certain.
 - `callers --quest` matches the EditorID as a property or variable name; a quest held under another name isn't found. A name inside a string is never a call.
-- `check --library` compares argument counts and names, not types, and doesn't check events.
-- `check --forms` passes an ID that lands on another real record, and doesn't see a property value set in the plugin.
+- `check --library` compares argument counts and names, not types, and doesn't check events. A short name from an imported namespace (`Import MyLib`, then `Tools.Spawn()`) isn't checked, and `not_in_library` lists `Tools` even when the library has `MyLib:Tools`. A function that a script extender adds to a game script, called on a library script that extends it, is reported as missing from the library: confirm it in the extender's sources, then pass `--allow Script.Name`.
+- `check --forms` passes an ID that lands on another real record, and doesn't see a property value set in the plugin. In a `.psc`, an ID in brackets of its own, an argument given by name and a constant written with `Self.` are listed as not checked.
 - `check` reads scripts lightly. It is not a compiler, and calls on chained expressions (`a.b.Name()`) are matched by name only.

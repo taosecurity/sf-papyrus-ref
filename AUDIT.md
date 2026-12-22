@@ -2,6 +2,12 @@
 
 Backfilled on 2026-12-04 from our review notes; each review ran on the date in its heading.
 
+## Release review of 0.3.0 (2026-12-22)
+
+- `/code-review high` ran five rounds on the changes since v0.2.6. Rounds 1 to 4 (v0.2.6..15cb5ef, ..4d54ec7, ..0009b6a and ..af09e9f) found 8, 6, 3 and 3 blocking problems, all in `check --library`, `check --forms`, `callers` and the call reader they share. They were fixed in 4d54ec7, 0009b6a, af09e9f and 11c774c, with tests that fail without the fixes. Most were calls that were matched to the wrong script, missed, or passed over without a word. Round 5 (v0.2.6..11c774c) found 0 blocking problems.
+- `/security-review` ran one round on v0.2.6..11c774c and found 0 problems. A plugin name in a script is only looked up in the folder's own listing, so it can't lead to a file outside that folder. The new options write no files, and `papyrus_callers` never returns source lines.
+- Round 5's three smaller finds are listed as limits in the README: short names from an imported namespace, functions a script extender adds to a game script, and IDs in brackets or given by name.
+
 ## Release review of 0.2.6 (2026-12-17)
 
 - `/code-review high` ran one round on the changes since v0.2.5 (v0.2.5..e3ab882) and found 0 blocking problems. A rerun was also clean.

@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.0 (unreleased)
+## 0.3.0 (2026-12-22)
 
 ### What's new
 
@@ -51,8 +51,8 @@ All folders, scripts and plugins here are made up.
 ### Limits
 
 - `callers --quest` matches the EditorID as a property or variable name. A call through a chain such as `A.B.Name()` is marked `name only`, and a name inside a string is never a call.
-- `check --library` compares argument counts and names, not types, and doesn't check events.
-- `check --forms` passes an ID that lands on another real record, lists IDs that aren't constants as not checked, and doesn't see a property value set in the plugin.
+- `check --library` compares argument counts and names, not types, and doesn't check events. It doesn't check a short name from an imported namespace (`Import MyLib`, then `Tools.Spawn()`), and it reports a function that a script extender adds to a game script as missing when it's called on a library script that extends that game script.
+- `check --forms` passes an ID that lands on another real record, lists IDs that aren't constants as not checked, and doesn't see a property value set in the plugin. It also lists an ID in brackets of its own, an argument given by name and a constant written with `Self.` as not checked.
 
 ## 0.2.6 (2026-12-17)
 

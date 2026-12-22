@@ -296,6 +296,8 @@ It held 2 calls against 1 script in Library; 0 calls could not be typed.
 - A call whose object's type isn't known, or that leads to a script it can't find, is listed as a `note:` and not checked. That script can be one this version of the library lacks altogether, a parent or an Import. When the type isn't known and only scripts outside the library have a function of that name, there's no note.
 - It knows the scripts you check, the library's and the ones in your `build-local` cache, so give it your mod's whole folder.
 - When your scripts call a script that isn't in the library's folder or on the official list, the last line names that script. Your mod's own scripts and the game's quest scripts belong in that line, and so do the properties a parent script declares, because it can't tell those from a script's name. **If it names one of the library's scripts, this version of the library lacks it.**
+- When a script imports a whole namespace (`Import MyLib`), a call by the short name, such as `Tools.Spawn()` for `MyLib:Tools`, is listed as a `note:` and not checked, and the last line names `Tools` even when the library has `MyLib:Tools`. Write `MyLib:Tools.Spawn()` to have it checked.
+- A script extender can add functions to the game's own scripts, and your `build-local` cache doesn't have those. Calling one on a library script that extends such a game script is reported as `is not in this version of the library`, although it can work in the game. `--allow Script.Name` leaves that call out.
 
 ## check --forms: do the IDs my script fetches exist?
 
@@ -316,6 +318,7 @@ The limits:
 
 - **An ID that lands on another real record passes.** A large plugin holds millions of placed references, so a small typo often lands on one. `--json` lists each looked-up record's type (`record_type`), so you can see what you got.
 - Only an ID and plugin name that are constants in the script are looked up: a literal, a `Const` variable or property, or (in `.psc`) an `AutoReadOnly` property. An ID passed through a function's parameter, a sum, or (in `.pex`) an `AutoReadOnly` property is listed as not checked.
+- In a `.psc`, an ID in brackets of its own (`(0x800)`), an argument given by name (`aiFormID = 0x800`) and a constant written with `Self.` are listed as not checked too, with the reason "not a constant". Write the ID or the constant's name plainly to have it looked up.
 - A property value set in the plugin, over the script's default, isn't seen.
 - A plugin that isn't in the folder, or a plugin it needs that isn't, is listed as not checked, not as an error.
 - An ID below 0x800 that `Starfield.esm` doesn't hold, such as the player's (0x14), is listed as not checked: the game itself holds those.
@@ -366,8 +369,7 @@ The tool ships **no** text from the wiki, **no** signatures and **no** script so
 - A non-Auto property's `Get` and `Set` handlers are read as script members, so they show in `diff` and `script` for scripts with full properties.
 - After a string that isn't closed on its line, later line numbers are one too low. Such a script doesn't compile.
 - An explicit `Self.Name()` call also looks through the script's Import lines.
-- Calls on an element with a nested index, such as `refs[idx[0]].MoveTo()`, are not recorded.
-- Array methods (`Find`, `Clear` and others) are looked up on the element type, not on Array. No wrong finding comes from it today, but the HTML call index can link such a call to the wrong script.
+- In `check` and `html`, array methods (`Find`, `Clear` and others) are looked up on the element type, not on Array. No wrong finding comes from it today, but the HTML call index can link such a call to the wrong script.
 - The release zip's `sf-papyrus-ref.cmd` has LF line endings; cmd.exe runs it fine.
 - With `--strict`, an `--allow` entry for one script's function also hides a same-named function on other scripts.
 - A character the Windows console's code page can't show (such as Japanese text) is written as a `\uXXXX` escape, never a crash.
