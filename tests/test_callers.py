@@ -156,6 +156,24 @@ class Callers(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("found 0 uses of SfprQuest99.", out)
 
+    def test_parents_that_are_not_known_are_named(self):
+        """Without build-local, Actor's parents can't be followed: don't say the function doesn't exist."""
+        code, out, _ = run("Actor.MoveTo", "--sources", self.src, "--no-local")
+        self.assertEqual(code, 1)
+        self.assertNotIn("and its parents have no function", out)
+        self.assertIn("Actor has no function MoveTo of its own, and the parents of Actor are not known.", out)
+        self.assertIn("ObjectReference", out)
+        self.assertIn("build-local", out)
+
+    def test_call_inside_an_index(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with open(os.path.join(folder, "SfprSpots.psc"), "w", encoding="utf-8") as f:
+                f.write("Scriptname SfprSpots extends Quest\nObjectReference[] Property Spots Auto\nFunction Go()\n"
+                        "  Spots[Utility.RandomInt(0, 3)].Disable()\nEndFunction\n")
+            self.assertEqual(self.where("Utility.RandomInt", sources=folder),
+                             [("SfprSpots", 4, "Go", "Utility.RandomInt", "exact")])
+            self.assertEqual([r[1] for r in self.where("Disable", sources=folder)], [4])
+
     def test_bad_arguments_exit_2(self):
         empty = os.path.join(self.tmp.name, "empty")
         os.makedirs(empty)

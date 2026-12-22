@@ -109,6 +109,47 @@ class Library(unittest.TestCase):
         self.assertEqual((code, doc["library_calls"], doc["not_typed"]), (1, 3, []))
         self.assertEqual(found, [(6, "library-params", "Sfpr:Space.Go"), (7, "library-missing", "Sfpr:Space.Gone")])
 
+    def test_script_the_library_lacks_is_noted(self):
+        """A whole script can be gone from a version: its calls are listed, also through the mod's own child of it."""
+        write(self.user, {"SfprUser.psc": "Scriptname SfprUser extends Quest\nSfprLost Property Lost Auto\n"
+                                          "SfprChild Property Child Auto\nFunction Go()\n  Lost.Spin(1.0)\n"
+                                          "  Child.Spin(1.0)\n  Child.Mine()\n  Game.GetPlayer()\n  Lost.Enable()\n"
+                                          "EndFunction\n",
+                          "SfprChild.psc": "Scriptname SfprChild extends SfprLost\nFunction Mine()\nEndFunction\n"})
+        code, doc, rows = self.found()
+        self.assertEqual((code, rows), (0, []))
+        self.assertEqual([(x["line"], x["call"]) for x in doc["not_typed"]], [(5, "Spin"), (6, "Spin"), (9, "Enable")])
+        self.assertIn("SfprLost was not found", doc["not_typed"][0]["reason"])
+
+    def test_the_mod_s_own_child_of_a_library_script(self):
+        write(self.lib, {"SfprRoot.psc": "Scriptname SfprRoot\nFunction Spin(float speed)\nEndFunction\n"})
+        write(self.user, {"SfprUser.psc": "Scriptname SfprUser extends Quest\nSfprChild Property Child Auto\n"
+                                          "Function Go()\n  Child.Spin()\n  Child.Gone()\nEndFunction\n",
+                          "SfprChild.psc": "Scriptname SfprChild extends SfprRoot\n"})
+        _, doc, rows = self.found()
+        self.assertEqual(rows, [(4, "library-params", "SfprRoot.Spin"), (5, "library-missing", "SfprRoot.Gone")])
+
+    def test_array_functions_are_not_the_library_s(self):
+        write(self.lib, {"SfprRoot.psc": "Scriptname SfprRoot\nFunction Spin(float speed)\nEndFunction\n"})
+        write(self.user, {"SfprUser.psc": "Scriptname SfprUser extends Quest\nSfprRoot[] Property All Auto\n"
+                                          "Function Go(Var akList)\n  (akList as SfprRoot[]).Find(None)\n"
+                                          "  All.Find(None)\n  (akList as SfprRoot).Find(None)\nEndFunction\n"})
+        _, doc, rows = self.found()
+        self.assertEqual((rows, doc["not_typed"]), ([(6, "library-missing", "SfprRoot.Find")], []))
+
+    def test_library_never_removes_a_warning(self):
+        write(self.lib, {"SfprActor.psc": "Scriptname SfprActor extends Actor\n"})
+        write(self.user, {"SfprUser.psc": "Scriptname SfprUser extends Quest\nSfprActor Property Who Auto\nFunction Go()\n"
+                                          "  While True\n    Who.MoveTo(None)\n  EndWhile\nEndFunction\n"})
+        plain = json.loads(run(self.user, "--json")[1])["findings"]
+        self.assertEqual([x["rule"] for x in plain], ["latent-loop"])
+        self.assertEqual(self.found()[1]["findings"], plain)
+
+    def test_call_inside_an_index(self):
+        write(self.user, {"SfprUser.psc": "Scriptname SfprUser extends Quest\nObjectReference[] Property Spots Auto\n"
+                                          "Function Go()\n  Spots[SfprLib.Gone()].Disable()\nEndFunction\n"})
+        self.assertEqual(self.found()[2], [(4, "library-missing", "SfprLib.Gone")])
+
     def test_no_scripts_in_library(self):
         empty = os.path.join(self.tmp.name, "empty")
         os.makedirs(empty)

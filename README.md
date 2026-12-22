@@ -203,7 +203,7 @@ It matches the quest's EditorID as a property or variable name. A script can hol
 
 (`MyMod\Scripts\Source` is a made-up folder.) Fragment scripts, where quest stage code lives, are always read.
 
-- `callers Script.Name` for a function the script inherits searches the parent's function and says so. Each line also shows the object's own type when it differs.
+- `callers Script.Name` for a function the script inherits searches the parent's function and says so. In a mod's folder, that needs `build-local` to have run once. Each line also shows the object's own type when it differs.
 - `--quest` matches the EditorID as a property or variable name, and the fragment scripts named after the quest. A quest held under another name shows only in the plugin.
 - A call through another object (`A.B.Name()`), a function's return value or a property the parent script declares is marked `[name only]`.
 - A name inside a string, such as `CallFunction("Name")`, is never a call.
@@ -293,7 +293,8 @@ It held 2 calls against 1 script in Library; 0 calls could not be typed.
 - The limits: it compares the number of arguments and the names of named arguments, **not their types**. It doesn't check your `Event` signatures against what the library sends.
 - A compiled `.pex` library keeps no default values, so a `.psc` call that passes too few arguments goes unseen there. When the folder holds both, the `.psc` file is read.
 - A script in the library replaces the official list's names for that script.
-- A call whose object's type isn't known, or whose parent script or Import couldn't be read, is listed as a `note:` and not checked.
+- A call whose object's type isn't known, or that leads to a script it can't find, is listed as a `note:` and not checked. That script can be one this version of the library lacks altogether, a parent or an Import.
+- It knows the scripts you check, the library's and the ones in your `build-local` cache, so give it your mod's whole folder.
 
 ## check --forms: do the IDs my script fetches exist?
 
@@ -316,6 +317,8 @@ The limits:
 - Only an ID and plugin name that are constants in the script are looked up: a literal, a `Const` variable or property, or (in `.psc`) an `AutoReadOnly` property. An ID passed through a function's parameter, a sum, or (in `.pex`) an `AutoReadOnly` property is listed as not checked.
 - A property value set in the plugin, over the script's default, isn't seen.
 - A plugin that isn't in the folder, or a plugin it needs that isn't, is listed as not checked, not as an error.
+- An ID below 0x800 that `Starfield.esm` doesn't hold, such as the player's (0x14), is listed as not checked: the game itself holds those.
+- A cast to a script whose parents it can't find is listed as not checked when the ID isn't a placed reference. Give it your mod's whole folder, and run `build-local` once.
 
 ## Use it from Claude Code (MCP)
 

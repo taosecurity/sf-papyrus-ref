@@ -9,6 +9,7 @@ import os
 import struct
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIXTURES = os.path.join(ROOT, "tests", "fixtures")
@@ -127,6 +128,39 @@ class Forms(unittest.TestCase):
         _, doc, rows, _ = self.look(path)
         self.assertEqual([x["line"] for x in doc["findings"]], [5])
         self.assertEqual(rows[0][0], "form-not-placed")
+
+    def test_casts_to_scripts_that_extend_objectreference(self):
+        with open(os.path.join(self.tmp.name, "SfprRef.psc"), "w", encoding="utf-8") as f:
+            f.write("Scriptname SfprRef extends ObjectReference\n")
+        self.script('  Game.GetFormFromFile(0x802, "SfprFull.esm") as Actor',
+                    '  Game.GetFormFromFile(0x802, "SfprFull.esm") as SfprRef',
+                    '  Game.GetFormFromFile(0x802, "SfprFull.esm") as SfprUnknown',
+                    '  Game.GetFormFromFile(0x801, "SfprFull.esm") as SfprUnknown',
+                    '  Game.GetFormFromFile(0x802, "SfprFull.esm") as Quest')
+        _, doc, rows, _ = self.look(self.tmp.name)
+        self.assertEqual([(x["line"], x["rule"]) for x in doc["findings"]],
+                         [(3, "form-not-placed"), (4, "form-not-placed")])
+        self.assertEqual([(x["line"], x["reason"]) for x in doc["forms_not_checked"]],
+                         [(5, "its ID holds record type QUST, and whether SfprUnknown extends ObjectReference is not "
+                              "known, because SfprUnknown was not found")])
+        self.assertEqual([x["line"] for x in doc["forms_looked_up"]], [3, 4, 6, 7])
+
+    def test_ids_the_game_itself_holds(self):
+        """The player (0x14) and other IDs below 0x800 are in no plugin."""
+        self.put("Starfield.esm", plugin(0, [], [(b"MISC", 0x07), (b"MISC", 0x801)]))
+        code, doc, rows, _ = self.look(self.script('  Game.GetFormFromFile(0x14, "Starfield.esm") as Actor',
+                                                   '  Game.GetFormFromFile(0x7, "Starfield.esm")',
+                                                   '  Game.GetFormFromFile(0x802, "Starfield.esm")',
+                                                   '  Game.GetFormFromFile(0x14, "SfprBase.esm")'))
+        self.assertEqual([(x["line"], x["rule"]) for x in doc["findings"]], [(5, "form-missing"), (6, "form-missing")])
+        self.assertEqual([x["line"] for x in doc["forms_not_checked"]], [3])
+        self.assertIn("below 0x800", doc["forms_not_checked"][0]["reason"])
+
+    def test_a_folder_that_cannot_be_listed(self):
+        with mock.patch.object(ref_mod.pluginread.os, "listdir", side_effect=PermissionError(13, "Permission denied")):
+            code, out, err = run(self.script("  Go()"), "--forms", "--data", self.data)
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn(f"Error: {self.data} could not be read (Permission denied)", err)
 
     def test_strings_on_a_line_stay_with_their_call(self):
         path = self.script('  Log("a, b" + "", Game.GetFormFromFile(0x801, "SfprFull.esm"), "SfprBase.esm") ; "x"',

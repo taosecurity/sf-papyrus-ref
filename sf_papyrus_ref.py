@@ -836,16 +836,23 @@ def pex_declarations(data, name):
     return out
 
 
-def read_library(folder):
-    """(scripts, errors) for the .psc and .pex files below a library's folder. A script found both ways is read
-    from its .psc file, which says which parameters have a default."""
+def script_files(path):
+    """The .psc and .pex files below a folder, or the one file given."""
+    if not os.path.isdir(path):
+        return [path]
     files = []
-    for dirpath, dirs, names in os.walk(folder):
+    for dirpath, dirs, names in os.walk(path):
         dirs.sort()
         files += [os.path.join(dirpath, n) for n in sorted(names) if n.lower().endswith((".psc", ".pex"))]
+    return files
+
+
+def read_library(*paths):
+    """(scripts, errors) for the .psc and .pex files below a library's folder, or in the paths to check. A script
+    found both ways is read from its .psc file, which says which parameters have a default."""
+    files = [f for p in paths for f in script_files(p) if f.lower().endswith((".psc", ".pex"))]
     scripts, errors = {}, []
     for f in sorted(files, key=lambda x: x.lower().endswith(".pex")):
-        rel = os.path.relpath(f, folder)
         try:
             with open(f, "rb") as fh:
                 data = fh.read()
@@ -859,10 +866,9 @@ def read_library(folder):
         for d in found:
             key = d["name"].lower()
             if key and key not in scripts:
-                d["file"] = rel.replace("\\", "/")
                 scripts[key] = d
             else:
-                log.debug("Library: skipped %s (no script name, or already read)", rel)
+                log.debug("Declarations: skipped %s (no script name, or already read)", f)
     return scripts, errors
 
 
@@ -901,16 +907,23 @@ def params_problem(params, args):
     return ""
 
 
+# The game's own scripts that extend ObjectReference, for a check without a build-local cache.
+REFERENCE_SCRIPTS = {"objectreference", "actor", "spaceshipreference"}
+
+
 class Checker:
-    def __init__(self, ref, local, allow=(), creations=False, strict=False, library=None, forms=False):
+    def __init__(self, ref, local, allow=(), creations=False, strict=False, library=None, forms=False, checked=None):
         # GetFormFromFile calls for --forms: the ones to look up, and the ones with a value only the game knows
         self.forms, self.form_calls, self.forms_skipped = forms, [], []
         self.library = library  # {lowercase script name: declarations} from --library, or None
         self.library_calls, self.untyped, self.library_findings = 0, [], []
+        if library is not None or forms:
+            # What --library and --forms know of scripts: the cache, the scripts being checked and the library, whose
+            # copy wins.
+            merged = Local(None, use=False)
+            merged.scripts = {**local.scripts, **(checked or {}), **(library or {})}
+            self.known = Checker(ref, merged)
         if library is not None:
-            merged = Local(None, use=False)  # the library's version of a script replaces the cache's copy
-            merged.scripts, merged.doc = {**local.scripts, **library}, local.doc
-            local = merged
             # indexed once: a run holds thousands of calls against them
             self.holders, self.declared = {}, set(ref.by_name)
             for s in library.values():
@@ -952,7 +965,7 @@ class Checker:
             flags, exists = self.flags_on(s, name)
             if exists:
                 return [(self.ref.script_name(s) or s, flags, "exact")]
-        if chain and any(s.lower() in self.local.scripts for s in chain):
+        if chain and chain[-1].lower() in self.local.scripts:
             return []  # the type is known from the user's sources and has no such member (another mod, SFSE)
         return [(e["script"], set(e["flags"]), "name only") for e in self.ref.by_name.get(name.lower(), [])]
 
@@ -966,7 +979,7 @@ class Checker:
             flags, exists = self.flags_on(s, name)
             if exists:
                 return [(self.ref.script_name(s) or s, flags, "exact")]
-        if chain and any(s.lower() in self.local.scripts for s in chain) and not imports:
+        if chain and chain[-1].lower() in self.local.scripts and not imports:
             return []
         return [(e["script"], set(e["flags"]), "name only") for e in self.ref.by_name.get(name.lower(), [])]
 
@@ -1015,12 +1028,10 @@ class Checker:
         return out
 
     def library_call(self, where, line, chain, name, args, own, imports=()):
-        """Hold one call against the library. chain is the object's type chain (empty when not known); imports are
-        the Import lines a call without an object may also reach; own is the checked script's name, whose declarations
-        are known."""
-        if self.library is None:
-            return
-        low = name.lower()
+        """Hold one call against the library. chain is the object's type chain in self.known (empty when not known);
+        imports are the Import lines a call without an object may also reach; own is the checked script's name, whose
+        declarations are known."""
+        known, low = self.known, name.lower()
         holders = sorted(self.holders.get(low, ()))
         scripts = list(chain) + list(imports)
         ours = [s for s in scripts if s.lower() in self.library]
@@ -1028,29 +1039,32 @@ class Checker:
             if holders or low not in self.declared:
                 self.not_typed(where, line, name, holders, "the object's type is not known")
             return
-        if not ours:
-            return
         for s in scripts:
             if s.lower() in self.library:
-                m = self.local.member(s, name)
+                m = known.local.member(s, name)
                 if m:
                     self.library_calls += 1
                     why = params_problem(params_of(m), args)
                     if why:
-                        self.library_finding(where, line, "library-params", f"{self.spelled(s)}.{m['name']}",
+                        self.library_finding(where, line, "library-params", f"{known.spelled(s)}.{m['name']}",
                                              f"{why}: {m['sig']}")
                     return
-            if s.lower() not in self.library and self.flags_on(s, name)[1]:
+            if s.lower() not in self.library and known.flags_on(s, name)[1]:
                 return  # declared by a script that is not the library's
-        if self.flags_on("ScriptObject", name)[1]:
+        if known.flags_on("ScriptObject", name)[1]:
             return
         # "Missing" needs every parent and every import to be readable; ScriptObject, the root, was just looked at.
-        read = {"scriptobject", own.lower(), *self.local.scripts}
-        if any(s.lower() not in read for s in (chain[-1], *imports)):
-            self.not_typed(where, line, name, holders, "a parent script or an import could not be read")
+        lost = [s for s in (chain[-1], *imports) if s.lower() not in known.local.scripts
+                and s.lower() not in ("scriptobject", own.lower())]
+        if not ours:  # one of the game's own scripts never leads to the library
+            lost = [s for s in lost if not self.ref.script_name(s)]
+        if lost:
+            self.not_typed(where, line, name, holders, f"the script {known.spelled(lost[0])} was not found")
+            return
+        if not ours:
             return
         self.library_calls += 1
-        label = f"{self.spelled(ours[0])}.{name}"
+        label = f"{known.spelled(ours[0])}.{name}"
         self.library_finding(where, line, "library-missing", label, "is not in this version of the library")
 
     def library_finding(self, where, line, rule, call, why):
@@ -1069,13 +1083,15 @@ class Checker:
                                                  ("plugin name", not isinstance(plugin, str))) if bad)
             self.forms_skipped.append({**row, "reason": f"its {what} is not a constant in this script"})
             return
-        placed = any(s.lower() == "objectreference" for s in self.chain_of(cast, own))
-        self.form_calls.append((row, cast if placed else ""))
+        chain = self.known.chain_of(cast, own)
+        placed = any(s.lower() in REFERENCE_SCRIPTS for s in chain)
+        lost = "" if placed or not chain or self.known.known_script(chain[-1]) else chain[-1]
+        self.form_calls.append((row, cast if placed or lost else "", lost))
 
     def look_up_forms(self, plugins):
         """(findings, errors) for the noted calls. Each plugin is read once."""
         wanted, found, findings, errors = {}, {}, [], []
-        for row, _ in self.form_calls:
+        for row, _, _ in self.form_calls:
             wanted.setdefault(row["plugin"].lower(), (row["plugin"], set()))[1].add(row["form_id"])
         for key, (name, ids) in wanted.items():
             log.info("Looking up %d IDs in %s", len(ids), name)
@@ -1088,14 +1104,22 @@ class Checker:
                 errors.append(str(e) if isinstance(e, pluginread.PluginError) else f"{e.filename}: {e.strerror or e}")
                 found[key] = f"{name} could not be read"
         calls, self.form_calls = self.form_calls, []
-        for row, cast in calls:
+        for row, cast, lost in calls:
             hits, plugin = found[row["plugin"].lower()], row["plugin"]
             if isinstance(hits, str):
                 self.forms_skipped.append({**row, "reason": hits})
                 continue
             call = f'Game.GetFormFromFile(0x{row["form_id"] & 0xFFFFFFFF:06X}, "{plugin}")'
             sig, owner = hits.get(row["form_id"], ("", ""))
-            self.form_calls.append(({**row, "record_type": sig}, cast))
+            if not sig and plugin.lower() == "starfield.esm" and row["form_id"] & 0xFFFFFF < 0x800:
+                self.forms_skipped.append({**row, "reason": "the game itself holds IDs below 0x800, such as the "
+                                                            "player's (0x14), and they are in no plugin"})
+                continue
+            if lost and sig and not owner and sig not in pluginread.PLACED:
+                self.forms_skipped.append({**row, "reason": f"its ID holds record type {sig}, and whether {cast} extends "
+                                                            f"ObjectReference is not known, because {lost} was not found"})
+                continue
+            self.form_calls.append(({**row, "record_type": sig}, cast, lost))
             if not sig:
                 rule, why = "form-missing", f"returns None: {plugin} has no record with that ID"
             elif owner:
@@ -1132,7 +1156,7 @@ class Checker:
     def check_psc(self, path, text):
         info = pscread.read_calls(text)
         own = (info["name"] or os.path.splitext(os.path.basename(path))[0], info["extends"])
-        findings = []
+        findings, known = [], self if self.library is None else self.known
         if self.forms:
             constants = pscread.read_constants(text)
             for c in info["calls"]:
@@ -1145,22 +1169,24 @@ class Checker:
             kind, val = c["target"]
             if kind == "self" and c["target"] == ("self", "") and c["name"].lower() not in info["own"]:
                 # A bare Name(...) is this script's or a parent's function, or a global from an Import line.
-                chain = self.chain_of(own[0], own)
-                cands = self.resolve_bare(chain, info["imports"], c["name"])
+                chain = known.chain_of(own[0], own)
+                cands = known.resolve_bare(chain, info["imports"], c["name"])
                 findings += self.judge(path, c["line"], c["name"], cands, c["loop"])
-                self.library_call(path, c["line"], chain, c["name"], c["args"], own[0], info["imports"])
+                if self.library is not None:
+                    self.library_call(path, c["line"], chain, c["name"], c["args"], own[0], info["imports"])
                 continue
             if (kind == "self" or kind == "var" and val.lower() == own[0].lower()) and c["name"].lower() in info["own"]:
                 continue  # Name(), Self.Name() or OwnScript.Name(): the script's own function, not an official one
-            chain = self.target_chain(own, c, path)
-            findings += self.judge(path, c["line"], c["name"], self.resolve(chain, c["name"]), c["loop"])
-            if not (kind == "var" and c["types"].get(val.lower(), "").endswith("[]")):  # Find, Add ...: the array's own
+            chain = known.target_chain(own, c, path)
+            findings += self.judge(path, c["line"], c["name"], known.resolve(chain, c["name"]), c["loop"])
+            on = val if kind == "cast" else c["types"].get(val.lower(), "") if kind == "var" else ""
+            if self.library is not None and not on.endswith("[]"):  # Find, Add ...: the array's own
                 self.library_call(path, c["line"], chain, c["name"], c["args"], own[0])
         return findings
 
     def check_pex(self, path, data):
         pex = pexread.read_pex(data, path)
-        findings = []
+        findings, known = [], self if self.library is None else self.known
         for obj in pex["objects"]:
             own = (obj["name"], obj["extends"])
             own_fns = {f["name"].lower() for f in obj["functions"]}
@@ -1180,19 +1206,17 @@ class Checker:
                     if op == "callstatic":
                         if args[0][1].lower() == own[0].lower() and args[1][1].lower() in own_fns:
                             continue  # the script's own global function
-                        name, chain = args[1][1], self.chain_of(args[0][1], own)
+                        name, on = args[1][1], args[0][1]
                     elif op == "callparent":
-                        name, chain = args[0][1], self.local.chain(own[1]) if own[1] else []
+                        name, on = args[0][1], own[1]
                     else:
                         name, target = args[0][1], args[1]
                         if target[0] == "ident" and target[1].lower() == "self":
                             if name.lower() in own_fns:
                                 continue
-                            chain = self.chain_of(own[0], own)
-                        elif target[0] == "ident" and target[1].lower() in types:
-                            chain = self.chain_of(types[target[1].lower()], own)
+                            on = own[0]
                         else:
-                            chain = []
+                            on = types.get(target[1].lower(), "") if target[0] == "ident" else ""
                     line = lines[i] if i < len(lines) else 0
                     where_line = line or f"{fn['name']}#{i}"
                     if (self.forms and op == "callstatic" and len(args) == 5
@@ -1203,20 +1227,16 @@ class Checker:
                         cast = after[0] == "cast" and after[1][1] == args[2] and types.get(after[1][0][1].lower())
                         self.form_call(path, where_line, form_id, plugin, cast or "", own)
                     in_loop = any(a <= i <= b for a, b in loops)
-                    findings += self.judge(path, where_line, name, self.resolve(chain, name), in_loop)
+                    chain = known.chain_of(on, own)
+                    findings += self.judge(path, where_line, name, known.resolve(chain, name), in_loop)
                     passed = len(args) - (2 if op == "callparent" else 3)  # after the name, object and result
-                    self.library_call(path, where_line, chain, name, passed, own[0])
+                    if self.library is not None:
+                        self.library_call(path, where_line, chain, name, passed, own[0])
         return findings
 
     def check_path(self, path):
         """(findings, errors) for one file or a folder (searched below it) of .psc and .pex files."""
-        files = []
-        if os.path.isdir(path):
-            for dirpath, dirs, names in os.walk(path):
-                dirs.sort()
-                files += [os.path.join(dirpath, n) for n in sorted(names) if n.lower().endswith((".psc", ".pex"))]
-        else:
-            files = [path]
+        files = script_files(path)
         findings, errors = [], []
         for f in files:
             log.debug("Checking %s", f)
@@ -1242,7 +1262,11 @@ def cmd_check(ref, a):
             print(one_line("Error: --forms needs --data <folder>: the folder that holds the plugins, such as the "
                            f"game's Data folder. {a.plugins} is not a folder."), file=sys.stderr)
             return 2
-        plugins = pluginread.Plugins(a.plugins)
+        try:
+            plugins = pluginread.Plugins(a.plugins)
+        except OSError as e:
+            print(one_line(f"Error: {a.plugins} could not be read ({e.strerror or e})."), file=sys.stderr)
+            return 2
         if not plugins.files:
             print(one_line(f"Error: no plugin (.esm, .esp or .esl) in {a.plugins}. Pass the game's Data folder."),
                   file=sys.stderr)
@@ -1260,7 +1284,9 @@ def cmd_check(ref, a):
             print(one_line(f"Error: no readable .psc or .pex script in {folder}. Pass the folder that holds the "
                            "library's scripts."), file=sys.stderr)
             return 2
-    ch = Checker(ref, a.local, allow, a.creations, a.strict, library, plugins is not None)
+    # A file that can't be read is reported below, when it is checked.
+    checked = read_library(*a.paths)[0] if library is not None or plugins is not None else None
+    ch = Checker(ref, a.local, allow, a.creations, a.strict, library, plugins is not None, checked)
     findings, n = [], 0
     for p in a.paths:
         if not os.path.exists(p):
@@ -1279,7 +1305,7 @@ def cmd_check(ref, a):
         extra = {} if library is None else {"library": os.path.abspath(folder), "library_scripts": len(library),
                                             "library_calls": ch.library_calls, "not_typed": ch.untyped}
         if plugins is not None:
-            extra.update(data_folder=os.path.abspath(a.plugins), forms_looked_up=[r for r, _ in ch.form_calls],
+            extra.update(data_folder=os.path.abspath(a.plugins), forms_looked_up=[r for r, _, _ in ch.form_calls],
                          forms_not_checked=ch.forms_skipped)
         out_json({**meta(ref), "files": n, "local_cache": a.local.path if a.local.doc else None,
                   "findings": findings, "errors": errors, **extra})
@@ -1305,7 +1331,7 @@ def cmd_check(ref, a):
             print(one_line(f"It held {many(ch.library_calls, 'call')} against {many(len(library), 'script')} in "
                            f"{folder}; {many(len(ch.untyped), 'call')} could not be typed."))
         if plugins is not None:
-            names = {r["plugin"].lower() for r, _ in ch.form_calls}
+            names = {r["plugin"].lower() for r, _, _ in ch.form_calls}
             print(f"It looked up {many(len(ch.form_calls), 'GetFormFromFile call')} in {many(len(names), 'plugin')}; "
                   f"{many(len(ch.forms_skipped), 'call')} could not be checked.")
         if not a.local.doc:
@@ -1423,6 +1449,13 @@ def cmd_callers(ref, a):
                 note = (f"{ch.spelled(script)} and its parents have no function {name}" if known else
                         f"no script named {script} in the sources or on the official list")
                 note += "." + (" Did you mean: " + ", ".join(near) + "?" if near else "")
+                end = local.chain(script)[-1]
+                has = sorted({e["script"] for e in ref.by_name.get(name.lower(), [])}
+                             | {s["name"] for s in local.scripts.values() if local.member(s["name"], name)})
+                if known and has and end.lower() not in local.scripts:
+                    note = (f"{ch.spelled(script)} has no function {name} of its own, and the parents of "
+                            f"{ch.spelled(end)} are not known. Run build-local so callers can follow them, or search "
+                            f"for the function on the script that declares it: {', '.join(has)}.")
             elif declarer.lower() != script.lower():
                 note = f"{ch.spelled(script)} inherits {name} from {ch.spelled(declarer)}, so this lists every call to that one."
         spellings = [m["name"] for s in ([local.scripts[declarer.lower()]] if declarer.lower() in local.scripts

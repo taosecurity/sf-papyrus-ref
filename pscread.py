@@ -175,6 +175,14 @@ CALL_RE = re.compile(rf"(?:(?P<pre>(?:\bas\s+(?P<cast>{TYPE})\s*\)|(?<![\w:])(?P
                      rf"\s*\.\s*)|(?<![\w.]))(?P<name>{IDENT})\s*\(")
 
 
+def find_calls(line):
+    """Every match of CALL_RE on a line, with the calls written inside an array index (A[B.Name()].Other())."""
+    pos = 0
+    while m := CALL_RE.search(line, pos):
+        yield m
+        pos = m.start("idx") + 1 if "(" in (m.group("idx") or "") else m.end()
+
+
 CONST_RE = re.compile(rf"(?i)^\s*(?:int|string)\s+(?:property\s+)?(?P<name>{IDENT})\s*=\s*"
                       r'(?P<value>"(?:[^"\\]|\\.)*"|-?\w+)(?P<flags>[\w\s]*)$')
 
@@ -270,7 +278,7 @@ def read_calls(text):
             continue
         if re.match(r"(?i)^while\b", low):
             depth += 1
-        for cm in CALL_RE.finditer(line):
+        for cm in find_calls(line):
             name = cm.group("name")
             if name.lower() in KEYWORDS and not cm.group("pre"):
                 continue

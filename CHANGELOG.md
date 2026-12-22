@@ -43,6 +43,7 @@ All folders, scripts and plugins here are made up.
 ### Fixed
 
 - **A call on a script in a namespace, such as `MyLib:Tools.Spawn()`, is now matched to that script.** `check` matched such a call by its name alone, and the pages from `html` didn't link it.
+- **A call written inside an array index, such as `Spots[Utility.RandomInt(0, 3)].Disable()`, is now read.** `check` and the pages from `html` saw only the call after the index.
 
 ### Limits
 
