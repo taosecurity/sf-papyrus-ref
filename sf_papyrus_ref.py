@@ -1210,31 +1210,31 @@ class Checker:
         self.form_scripts = []
 
     def form_calls_of(self, where, gets, calls, own, defaults):
-        """Note the Game.GetFormFromFile calls of one script. gets: [(line, function, [ID, plugin name], cast, asked)], and
+        """Note the Game.GetFormFromFile calls of one script. gets: [(line, function, [ID, plugin name], casts, asked)], and
         calls: {lowercase name of an own function: [(file, line, [arguments], whether one is given by name)]}. An argument
         is its constant, None or Passed. When a function passes its parameter on, the calls of that function are looked up
         instead, one level deep. A parameter that a call leaves out takes its default, from defaults: {function: [each
         parameter's]}. After an argument given by name, which ones are left out isn't worked out. asked says that the
         function tests something first. Then, or when it makes several lookups, a wrong ID is a note."""
-        for line, fn, values, cast, asked in gets:
+        for line, fn, values, casts, asked in gets:
             passed = [w for w, v in zip(("ID", "plugin name"), values) if isinstance(v, Passed)]
             given = []
             for file, at, args, named in calls.get(fn.lower(), []) if passed else []:
                 args = args + ([] if named else defaults.get(fn.lower(), [])[len(args):])
                 given.append((file, at, [args[v.at] if isinstance(v, Passed) and v.at < len(args) else v for v in values]))
             if not any(isinstance(form_id, int) and isinstance(plugin, str) for *_, (form_id, plugin) in given):
-                self.form_call(where, line, *values, cast, own)
+                self.form_call(where, line, *values, casts, own)
                 continue
             sure = not asked and sum(g[1].lower() == fn.lower() for g in gets) == 1
             for file, at, given_values in given:
-                self.form_call(file, at, *given_values, cast, own, fn, sure)
+                self.form_call(file, at, *given_values, casts, own, fn, sure)
             form_id, plugin = (None if isinstance(v, Passed) else v for v in values)
             what = "ID and plugin name are parameters" if len(passed) > 1 else f"{passed[0]} is a parameter"
             self.forms_skipped.append({"file": where, "line": line, "form_id": form_id, "plugin": plugin, "reason":
                                        f"its {what} of {fn}, so only the calls of {fn} in this script and in the checked "
                                        "scripts that extend it were looked up"})
 
-    def form_call(self, where, line, form_id, plugin, cast, own, through="", sure=True):
+    def form_call(self, where, line, form_id, plugin, casts, own, through="", sure=True):
         """Note one Game.GetFormFromFile call to look up. form_id and plugin are constants, or anything else when they
         aren't known. through is the function of the script that this line calls to get there, and
         sure whether that function makes this lookup at every call."""
@@ -1248,14 +1248,19 @@ class Checker:
             self.forms_skipped.append({**row, "reason": f"its {what} is not a constant in this script"
                                                         + (f" (called through {through})" if through else "")})
             return
-        chain = [] if cast.lower() in BUILT_IN_TYPES | {"form", "scriptobject"} else self.known.chain_of(cast, own)
-        # The record types the cast takes, None when it takes any, or why that is not known.
-        takes = next((pluginread.SCRIPT_RECORDS[s.lower()] for s in chain if s.lower() in pluginread.SCRIPT_RECORDS), None)
-        if chain and not takes:
-            takes = f"which record types {cast} can be is not known"
-            if not self.known.known_script(chain[-1]):
-                takes += f", because {chain[-1]} was not found"
-        self.form_calls.append((row, cast, takes, sure))
+        checks = []  # each cast with the record types it takes, None when any, or why that is not known
+        for cast in casts:
+            if cast.lower() in BUILT_IN_TYPES - {"var"}:  # what follows is a cast of a number, text or Bool
+                break
+            chain = [] if cast.lower() in {"", "var", "form", "scriptobject"} else self.known.chain_of(cast, own)
+            takes = next((pluginread.SCRIPT_RECORDS[s.lower()] for s in chain
+                          if s.lower() in pluginread.SCRIPT_RECORDS), None)
+            if chain and not takes:
+                takes = f"which record types {cast} can be is not known"
+                if not self.known.known_script(chain[-1]):
+                    takes += f", because {chain[-1]} was not found"
+            checks.append((cast, takes))
+        self.form_calls.append((row, checks, sure))
 
     def cast_as_call(self, where, line, name):
         """Note one CastAs call. name is the script name it gives, or anything else when it isn't a constant."""
@@ -1280,7 +1285,7 @@ class Checker:
                 errors.append(str(e) if isinstance(e, pluginread.PluginError) else f"{e.filename}: {e.strerror or e}")
                 found[key] = f"{name} could not be read"
         calls, self.form_calls = self.form_calls, []
-        for row, cast, takes, sure in calls:
+        for row, checks, sure in calls:
             hits, plugin = found[row["plugin"].lower()], row["plugin"]
             if isinstance(hits, str):
                 self.forms_skipped.append({**row, "reason": hits})
@@ -1291,10 +1296,13 @@ class Checker:
                 self.forms_skipped.append({**row, "reason": "the game itself holds IDs below 0x800, such as the "
                                                             "player's (0x14), and they are in no plugin"})
                 continue
-            if isinstance(takes, str) and sig and not owner and not deleted:
-                self.forms_skipped.append({**row, "reason": f"its ID holds record type {sig}, and {takes}"})
+            # The first cast that rules the record out gives None, whatever the casts before it do.
+            cast, takes = next(((c, t) for c, t in checks if isinstance(t, set) and sig not in t), ("", None))
+            unknown = next((t for _, t in checks if isinstance(t, str)), None)
+            if unknown and not takes and sig and not owner and not deleted:
+                self.forms_skipped.append({**row, "reason": f"its ID holds record type {sig}, and {unknown}"})
                 continue
-            self.form_calls.append(({**row, "record_type": sig}, cast, takes, sure))
+            self.form_calls.append(({**row, "record_type": sig}, checks, sure))
             if not sig:
                 rule, why = "form-missing", f"returns None: {plugin} has no record with that ID"
             elif owner:
@@ -1305,7 +1313,7 @@ class Checker:
             elif takes and takes <= pluginread.PLACED and sig not in pluginread.PLACED:
                 rule, why = "form-not-placed", (f"as {cast} gives None: that ID holds record type {sig}, not a reference "
                                                 "placed in the world")
-            elif takes and sig not in takes:
+            elif takes:
                 rule, why = "form-wrong-type", (f"as {cast} gives None: that ID holds record type {sig}, not "
                                                 + " or ".join(", ".join(sorted(takes)).rsplit(", ", 1)))
             else:
@@ -1359,7 +1367,7 @@ class Checker:
                 imported = c["target"] == ("self", "") and "game" in {s.lower() for s in info["imports"]}
                 on_game = c["target"][0] == "var" and c["target"][1].lower() == "game"
                 if c["name"].lower() == "getformfromfile" and (on_game or imported) and len(c["args"]) == 2:
-                    gets.append((c["line"], c["function"], values, c["as"], c["asked"]))
+                    gets.append((c["line"], c["function"], values, c["casts"], c["asked"]))
                 if c["name"].lower() == "castas" and "castas" not in info["own"] and len(values) == 1:
                     self.cast_as_call(path, c["line"], values[0])
             self.form_scripts.append({"where": path, "own": own, "compiled": False, "names": info["own"], "gets": gets,
@@ -1432,9 +1440,13 @@ class Checker:
                             on = types.get(target[1].lower(), "") if target[0] == "ident" else ""
                     if (self.forms and op == "callstatic" and len(args) == 5
                             and (args[0][1].lower(), name.lower()) == ("game", "getformfromfile")):
-                        after = fn["code"][i + 1] if i + 1 < len(fn["code"]) else ("", [])
-                        cast = after[0] == "cast" and after[1][1] == args[2] and types.get(after[1][0][1].lower())
-                        gets.append((where_line, fn["name"], values, cast or "", i > asked))
+                        casts, value = [], args[2]
+                        for after, operands in fn["code"][i + 1:]:  # each cast of the result, then of that
+                            if after != "cast" or operands[1] != value:
+                                break
+                            value = operands[0]
+                            casts.append(types.get(value[1].lower(), ""))
+                        gets.append((where_line, fn["name"], values, casts, i > asked))
                     if self.forms and op == "callmethod" and name.lower() == "castas" and len(values) == 1:
                         self.cast_as_call(path, where_line, values[0])
                     in_loop = any(a <= i <= b for a, b in loops)

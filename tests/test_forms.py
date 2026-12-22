@@ -363,6 +363,27 @@ class Forms(unittest.TestCase):
         self.assertEqual([(x["line"], x["rule"]) for x in doc["findings"]], [(n, "form-not-placed") for n in (3, 4, 5)])
         self.assertEqual(len(doc["forms_looked_up"]), 8)
 
+    def test_each_cast_in_a_row_is_judged(self):
+        """The first cast that the record can't be gives the error. Nothing past a cast to Bool is judged."""
+        for ext in (".psc", ".pex"):
+            with self.subTest(ext):
+                _, doc, _, _ = self.look(os.path.join(FIXTURES, "SfprChain" + ext))
+                self.assertEqual([(x["line"], x["rule"], x["message"].split(") as ")[1].split()[0].lower())
+                                  for x in doc["findings"]],
+                                 [(5, "form-wrong-type", "quest"), (8, "form-not-placed", "objectreference"),
+                                  (9, "form-wrong-type", "quest"), (11, "form-wrong-type", "quest"),
+                                  (12, "form-wrong-type", "quest")])
+                self.assertEqual((len(doc["forms_looked_up"]), doc["forms_not_checked"]), (8, []))
+
+    def test_a_cast_that_is_not_known_among_others(self):
+        """A later cast the record can't be still gives None; otherwise the call is listed as not checked."""
+        path = self.script(*(f'  x = (Game.GetFormFromFile({i}, "SfprFull.esm") as WordOfPower) as Quest'
+                             for i in ("0x801", "0x802")))
+        _, doc, rows, _ = self.look(path)
+        self.assertEqual([(x["line"], x["rule"]) for x in doc["findings"]], [(3, "form-wrong-type")])
+        self.assertEqual([(x["line"], x["reason"]) for x in doc["forms_not_checked"]],
+                         [(4, "its ID holds record type QUST, and which record types WordOfPower can be is not known")])
+
     def test_casts_to_scripts_that_extend_objectreference(self):
         with open(os.path.join(self.tmp.name, "SfprRef.psc"), "w", encoding="utf-8") as f:
             f.write("Scriptname SfprRef extends ObjectReference\n")

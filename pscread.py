@@ -283,7 +283,7 @@ def read_calls(text):
     'defaults': {lowercase function name: [the literal default of each parameter, or None]}}.
     Each call: {'line', 'function': the function or event it is in, 'name', 'args': [argument texts], 'target':
     ('static'|'var'|'cast'|'self'|'parent'|'unknown', text), 'loop': bool, 'types': {variable -> type} in scope,
-    'as': the type its result is cast to on the spot, or "", 'params': {lowercase name: position} of the parameters that
+    'casts': the types its result is cast to on the spot, in order, 'params': {lowercase name: position} of the parameters that
     the function it is in never changes (none for a function that the script has twice, as in a state), 'asked': whether
     the function tests anything before it, with If, While, && or ||}."""
     info = {"name": "", "extends": "", "own": set(), "imports": [], "calls": [], "defaults": {}}
@@ -398,15 +398,21 @@ def read_calls(text):
             texts = iter(strings[here + line[:cm.end()].count('""'):after])
             args = [re.sub('""', lambda _: next(texts), x) for x in split_args(line[cm.end():])]
             before, after_call = line[:cm.start()].rstrip(), split_params(line[cm.end() - 1:])[1]
-            while before.endswith("(") and after_call.lstrip().startswith(")"):  # (Name(...)) as Type
-                close = len(line) - len(after_call.lstrip())
-                if closes_arguments(line, close):  # Other(Name(...)) as Type: the cast is of what Other returns
+            casts = []
+            while True:
+                if before.endswith("(") and after_call.lstrip().startswith(")"):  # (Name(...)) as Type
+                    close = len(line) - len(after_call.lstrip())
+                    if closes_arguments(line, close):  # Other(Name(...)) as Type: the cast is of what Other returns
+                        break
+                    before, after_call = before[:-1].rstrip(), line[close + 1:]
+                elif cast := re.match(rf"(?i)\s*as\s+({TYPE})", after_call):
+                    casts.append(cast.group(1))
+                    after_call = after_call[cast.end():]
+                else:
                     break
-                before, after_call = before[:-1].rstrip(), line[close + 1:]
-            cast = re.match(rf"(?i)\s*as\s+({TYPE})", after_call)
             info["calls"].append({"line": num, "function": fn_name, "name": name, "target": target, "loop": depth > 0,
                                   "types": {**script_vars, **fn_vars}, "args": args,
-                                  "as": cast.group(1) if cast else "", "params": fn_params,
+                                  "casts": casts, "params": fn_params,
                                   "asked": asked or bool(re.search(r"&&|\|\|", line[:cm.start()]))})
         asked = asked or bool(re.match(r"(?:if|while)\b", low) or re.search(r"&&|\|\|", line))
         if re.match(r"(?i)^endwhile\b", low):
