@@ -335,7 +335,7 @@ A cast inside the function is checked. A cast of what the function returns, such
 The limits:
 
 - **An ID that lands on another real record passes, unless the cast rules that record out.** A large plugin holds millions of placed references, so a small typo often lands on one. `--json` lists each looked-up record's type (`record_type`), so you can see what you got.
-- Only an ID and plugin name that are constants in the script are looked up: a literal, a `Const` variable or property, or (in `.psc`) an `AutoReadOnly` property. A sum, or (in `.pex`) an `AutoReadOnly` property, is listed as not checked. So is an ID that goes through two functions or through a function that changes it. A call through a variable of the script's own type or of a type that extends it (`akOther.Fetch(0x999)`) or through `Parent.` isn't looked up and gets no note of its own. Calls in scripts that don't extend the function's script, or that you don't check along with it, aren't looked up either.
+- Only an ID and plugin name that are constants in the script are looked up: a literal, a `Const` variable or property, or (in `.psc`) an `AutoReadOnly` property. A sum, or (in `.pex`) an `AutoReadOnly` property, is listed as not checked. So is an ID that goes through two functions or through a function that changes it. A call through a variable of the script's own type or of a type that extends it (`akOther.Fetch(0x999)`), through the name of a parent script (`MyBase.Fetch(0x999)`, for a global function) or through `Parent.` isn't looked up and gets no note of its own. Calls in scripts that don't extend the function's script, or that you don't check along with it, aren't looked up either.
 - In a `.psc`, an ID in brackets of its own (`(0x800)`), an argument given by name (`aiFormID = 0x800`) and a constant written with `Self.` are listed as not checked too, with the reason "not a constant". Write the ID or the constant's name plainly to have it looked up.
 - A property value set in the plugin, over the script's default, isn't seen.
 - A plugin that isn't in the folder, or a plugin it needs that isn't, is listed as not checked, not as an error.
@@ -385,7 +385,7 @@ The tool ships **no** text from the wiki, **no** signatures and **no** script so
 
 ## Known limits
 
-- A non-Auto property's `Get` and `Set` handlers are read as script members, so they show in `diff` and `script` for scripts with full properties.
+- A non-Auto property's `Get` and `Set` handlers are read as script members, so they show in `diff` and `script` for scripts with full properties. `check --library` also takes them for functions of the library's script. If that script has a real function named `Get` or `Set` too, a call of it can be held against the property's handler, and a right call can be an error.
 - After a string that isn't closed on its line, later line numbers are one too low. Such a script doesn't compile.
 - An explicit `Self.Name()` call also looks through the script's Import lines.
 - In `check` and `html`, array methods (`Find`, `Clear` and others) are looked up on the element type, not on Array. No wrong finding comes from it today, but the HTML call index can link such a call to the wrong script.
