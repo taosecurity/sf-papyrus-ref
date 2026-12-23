@@ -81,7 +81,7 @@ It prints `Debug.Notification  (function)`, then `Flags: DebugOnly`, and exits w
 
       python -I sf_papyrus_ref.py check "<mod folder>" --forms --data "<the game's Data folder>" --json
 
-  `forms_looked_up` gives each ID's `record_type`, and `forms_not_checked` the calls it couldn't check. A finding's `rule` is `form-missing`, `form-deleted`, `form-not-placed` or `form-wrong-type`. A row with `through` was looked up at a call of that function, in its own script or in a checked script that extends it. A script checked as both `.psc` and `.pex` has rows for each file: an error in the `.pex` alone means it must be compiled again. `cast_as` lists every `CastAs` call as `file`, `line`, `script` (null when it isn't a constant) and `found` (true, false or null): false means no known script has the name, which is never an error. An ID that lands on another real record passes when the cast allows its type.
+  `forms_looked_up` gives each ID's `record_type`, and `forms_not_checked` the calls it couldn't check. A finding's `rule` is `form-missing`, `form-deleted`, `form-not-placed` or `form-wrong-type`. A row with `through` was looked up at a call of that function, in its own script or in a checked script that extends it. A script checked as both `.psc` and `.pex` has rows for each file: an error in the `.pex` alone often means that it was compiled from an older source. `cast_as` lists every `CastAs` call as `file`, `line`, `script` (null when it isn't a constant) and `found` (true, false or null): false means no known script has the name, which is never an error. An ID that lands on another real record passes when the cast allows its type.
 
 - Compare the official list with the user's sources:
 

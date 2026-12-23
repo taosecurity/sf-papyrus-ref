@@ -322,7 +322,7 @@ An ID or plugin name that a function of your script takes as a parameter is look
 
 The calls are those in the same script, and those made without an object (or through `Self.`) in a checked script that extends it and has no function of that name of its own. Every script in the line of parents between the two must be among the ones being checked. This follows one level only. The function's own line is still listed as not checked, because another script can call it too.
 
-When you check a script's `.psc` and its `.pex`, each file's calls are looked up, so an ID that is wrong in both is reported for both. An error for the `.pex` alone means that it was compiled from an older source: compile the script again. When the paths hold two copies of a `.psc` that others extend, such as a backup folder, calls are followed through the first copy read only. Check one copy of your scripts.
+When you check a script's `.psc` and its `.pex`, each file's calls are looked up, so an ID that is wrong in both is reported for both. An error for the `.pex` alone often means that it was compiled from an older source: compile the script again and repeat the check. When the paths hold two copies of a `.psc` that others extend, such as a backup folder, calls are followed through the first copy read only. Check one copy of your scripts.
 
 A parameter that a call leaves out takes its default, when that is a literal; after an argument given by name, no default is filled in. A `.pex` keeps no defaults, so when a `.psc` calls a function that was read from a `.pex`, a call that leaves the ID or the plugin name out isn't looked up.
 
