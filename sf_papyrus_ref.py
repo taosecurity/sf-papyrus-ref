@@ -1198,29 +1198,23 @@ class Checker:
     def judge_forms(self):
         """Note the lookups of every script that was read. A call without an object that no function of its own script
         answers goes to the nearest script in its line of parents that has one, when all of those are being checked. A
-        script that was read from both its .psc and its .pex counts once, as its .psc."""
-        primary, incoming = {}, {}
-        for s in sorted(self.form_scripts, key=lambda s: s["compiled"]):
-            primary.setdefault(s["own"][0].lower(), s)
+        .psc file's calls go to its parents' .psc files and a .pex file's to their .pex files, or to the other kind when
+        that is the only one: the two can differ, and the game runs the .pex. Of two copies, the first one read counts."""
+        first = {}
         for s in self.form_scripts:
-            if s["compiled"] and not primary[s["own"][0].lower()]["compiled"]:
-                continue
+            first.setdefault((s["own"][0].lower(), s["compiled"]), s)
+            s["answers"] = {fn: [(s["where"], *site) for site in sites] for fn, sites in s["calls"].items()}
+        for s in self.form_scripts:
             for fn, sites in s["outside"].items():
-                parent, seen = s["own"][1].lower(), {s["own"][0].lower()}
-                while parent in primary and parent not in seen and fn not in primary[parent]["names"]:
-                    seen.add(parent)
-                    parent = primary[parent]["own"][1].lower()
-                if parent not in primary or parent in seen:
-                    continue
-                incoming.setdefault((parent, fn), []).extend((s["where"], *site) for site in sites)
+                at, seen = s, set()
+                while at and fn not in at["names"] and at["own"][0].lower() not in seen:
+                    seen.add(at["own"][0].lower())
+                    parent = at["own"][1].lower()
+                    at = first.get((parent, s["compiled"])) or first.get((parent, not s["compiled"]))
+                if at and fn in at["names"]:
+                    at["answers"].setdefault(fn, []).extend((s["where"], *site) for site in sites)
         for s in self.form_scripts:
-            key = s["own"][0].lower()
-            calls = {fn: [(s["where"], *site) for site in sites] for fn, sites in s["calls"].items()}
-            if s is primary[key]:
-                for (script, fn), sites in incoming.items():
-                    if script == key:
-                        calls.setdefault(fn, []).extend(sites)
-            self.form_calls_of(s["where"], s["gets"], calls, s["own"], s["defaults"])
+            self.form_calls_of(s["where"], s["gets"], s["answers"], s["own"], s["defaults"])
         self.form_scripts = []
 
     def form_calls_of(self, where, gets, calls, own, defaults):

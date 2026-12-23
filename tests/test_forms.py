@@ -236,10 +236,23 @@ class Forms(unittest.TestCase):
             rows, doc = looked(*files[".pex"][:2], files[".psc"][2])
             self.assertEqual(rows, child[:2])
             self.assertIn(10, [x["line"] for x in doc["forms_not_checked"]])
-        with self.subTest("both kinds count once, as the source"):
-            rows, doc = looked(*files[".pex"], *files[".psc"])
-            self.assertEqual(rows, child)
-            self.assertEqual({x["file"] for x in doc["findings"]}, {files[".psc"][2]})
+        with self.subTest("both kinds: a corrected source does not hide the .pex, which has the old calls"):
+            mended = os.path.join(self.tmp.name, "SfprChildFetch.psc")
+            with open(mended, "w", encoding="utf-8") as f:
+                f.write("Scriptname SfprChildFetch extends SfprMidFetch\nFunction Go()\n  Fetch(0x802)\nEndFunction\n")
+            for given in ((*files[".pex"], *files[".psc"][:2], mended), (*files[".psc"][:2], mended, *files[".pex"])):
+                rows, doc = looked(*given)
+                self.assertEqual(rows, child)
+                self.assertEqual({x["file"] for x in doc["findings"]}, {files[".pex"][2]})
+                self.assertIn((mended, 3), [(x["file"], x["line"]) for x in doc["forms_looked_up"]])
+                # Each wrapper's own line says the same in both files.
+                self.assertEqual(len({x["reason"] for x in doc["forms_not_checked"] if x["line"] == 4}), 1)
+        with self.subTest("the README's limit: of two copies of a parent, the first one read counts"):
+            old = os.path.join(self.tmp.name, "SfprBaseFetch.psc")
+            with open(old, "w", encoding="utf-8") as f:
+                f.write("Scriptname SfprBaseFetch extends Quest\n")
+            self.assertEqual(looked(old, *files[".psc"])[0], [])
+            self.assertEqual(looked(*files[".psc"], old)[0], child)
         with self.subTest("a parent that is not checked"):
             self.assertEqual(looked(files[".psc"][0], files[".psc"][2])[0], [])
 
