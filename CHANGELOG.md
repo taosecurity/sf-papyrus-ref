@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.1 (unreleased)
+## 0.4.1 (2026-12-22)
 
 A script that passed 0.4.0 can get an error from 0.4.1, because more of it is checked. Run your checks again.
 

@@ -2,6 +2,12 @@
 
 Backfilled on 2026-12-04 from our review notes; each review ran on the date in its heading.
 
+## Release review of 0.4.1 (2026-12-22)
+
+- `/code-review high` ran three rounds on the changes since v0.4.0, and every finding was counted, also small ones and ones older than the changes. Round 1 (v0.4.0..b479c68) had 7 findings, 1 of them blocking: a false error from `check --forms` on an optimized `.pex`. It was fixed in 6cfc47e, and 663f265 and 797a8aa made the README clearer. Round 2 (v0.4.0..797a8aa) had 8 findings, 1 of them blocking: a corrected `.psc` hid the wrong IDs of its older `.pex` from `check --forms`. It was fixed in 4cc07ad, and d7c5f29 and 00045f5 corrected the docs. Both fixes have tests that fail without them. Round 3 (v0.4.0..00045f5) had 6 findings and 0 blocking.
+- `/security-review` ran one round on v0.4.0..00045f5 and found no security problem. A plugin name that comes from a parameter's default or from a script that extends another is still only looked up in the folder's own listing, and a parent script's name opens no file. The changes add no new place where the tool opens or writes a file. The compiled test scripts hold no user or computer name.
+- Not fixed, because they are rare or the README names them as limits: `check --forms` doesn't follow a call through a parent script's name, and can miss calls of an inherited function named `Get` or `Set` when the script has a full property. `check --library` can mix up such a function with a full property's `Get` or `Set`. A lookup inside `TryLockGuard` is an error in the `.psc` and only a note in the `.pex`. A script with a number of more than 4,300 digits as a parameter's default ends `check` with a Python traceback; the security review saw this one.
+
 ## Release review of 0.4.0 (2026-12-22)
 
 - `/code-review high` ran three rounds on the changes since v0.3.0, and every finding was counted, also small ones and ones older than the changes. Round 1 (v0.3.0..e2c8428) had 10 findings, 3 of them blocking: false errors from `check --forms` through a function that may not make its lookup, and two places where the docs promised more than the check does. They were fixed in be76a2e and ee767f8. Round 2 (v0.3.0..ee767f8) had 8 findings, 1 of them blocking: one more false error of the same kind. 8df0b7a fixed it with one simpler rule: when the function tests anything before its lookup, a wrong ID is a note. The fixes of the false errors have tests that fail without them. Round 3 (v0.3.0..8df0b7a) had 8 findings and 0 blocking.
