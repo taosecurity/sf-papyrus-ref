@@ -293,7 +293,7 @@ It held 2 calls against 1 script in Library; 0 calls could not be typed.
 (`Patch` and `Library` are made-up folders: your scripts, and the library's.)
 
 - The limits: it compares the number of arguments and the names of named arguments, **not their types**. It doesn't check your `Event` signatures against what the library sends, and that covers callback functions that a library calls by name.
-- A compiled `.pex` library keeps no default values, so a `.psc` call that passes too few arguments goes unseen there. When the folder holds both, the `.psc` file is read. When the two declare other functions or events, or other numbers of parameters, a note names both files and up to five of the names. It compares nothing else, such as parameter types, and leaves out the functions that the compiler adds.
+- A compiled `.pex` library keeps no default values, so a `.psc` call that passes too few arguments goes unseen there. When the folder holds both, the `.psc` file is read. When the two declare other functions or events, or other numbers of parameters, a note names both files and up to five of the names. It compares nothing else, such as parameter types, and leaves out the functions that the compiler adds and the Creation Kit's fragment functions (`Fragment_...`).
 - A script in the library replaces the official list's names for that script.
 - A library file that isn't used gets a note that says why and which copy was used, for example when the folder holds two versions side by side. Give `--library` one version's folder. `--json` lists these in `library_not_used`.
 - A function that is called without an object and is missing can name several scripts, such as `LibA.Go or LibB.Go`: the nearest of your script's parents that is in the library, and each library script that it imports. `--allow` with any one of the names leaves the call out.
@@ -322,7 +322,9 @@ An ID or plugin name that a function of your script takes as a parameter is look
 
 The calls are those in the same script, and those made without an object (or through `Self.`) in a checked script that extends it and has no function of that name of its own. Every script in the line of parents between the two must be among the ones being checked. This follows one level only. The function's own line is still listed as not checked, because another script can call it too.
 
-A parameter that a call leaves out takes its default, when that is a literal; after an argument given by name, no default is filled in. A `.pex` keeps no defaults, so when a `.psc` calls a function that was read from a `.pex`, a call that leaves the ID or the plugin name out is listed as not checked.
+When you check a script's `.psc` and its `.pex`, each file's calls are looked up, so an ID that is wrong in both is reported for both. An error for the `.pex` alone means that it was compiled from an older source: compile the script again. When the paths hold two copies of a `.psc` that others extend, such as a backup folder, calls are followed through the first copy read only. Check one copy of your scripts.
+
+A parameter that a call leaves out takes its default, when that is a literal; after an argument given by name, no default is filled in. A `.pex` keeps no defaults, so when a `.psc` calls a function that was read from a `.pex`, a call that leaves the ID or the plugin name out isn't looked up.
 
 When such a function tests anything before the lookup (with `If`, `While`, `&&` or `||`), or has more than one lookup, a wrong ID is a `note:`, not an error: the function may not make that lookup at that call. The note says what would be wrong.
 
