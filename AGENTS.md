@@ -60,7 +60,7 @@ It prints `Debug.Notification  (function)`, then `Flags: DebugOnly`, and exits w
 
   In `SfprFixture.psc` and `SfprFixture.pex` alike, it finds `Debug.Notification` and `Debug.MessageBox` (DebugOnly; the second is in a property's Set handler), `Utility.Wait` in a loop (Latent) and `Game.Warning` (BetaOnly). In `SfprOptions.psc` and `SfprOptions.pex`, it finds the same `RegisterForGameplayOptionChangedEvent` call twice, once for each event that leads to it. It exits with code 1.
 
-  Pass the mod's whole folder, not single files: a call from one script to another is followed only among the scripts you pass.
+  Pass the mod's whole folder, not single files: a call from one script to another is followed only among the scripts you pass. Pass one version of the mod at a time. When copies of a script differ, the tool doesn't choose between them: calls on it from other scripts are matched by name only or left out, and `copies_that_differ` lists the script and its files.
 
 - Before a Bethesda Creations upload, check with DebugOnly as an error (the Debug logging and on-screen calls, such as `Debug.Trace`, `Debug.TraceUser` and `Debug.MessageBox`, stay warnings, so no `--allow` is needed for them):
 
