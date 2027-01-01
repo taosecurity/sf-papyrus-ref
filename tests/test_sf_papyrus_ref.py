@@ -77,6 +77,12 @@ class Check(unittest.TestCase):
                                                (11, "Utility.Wait", "latent-loop"), (15, "Game.Warning", "betaonly"),
                                                (31, "Debug.MessageBox", "debugonly")])  # 31: a property's Set
 
+    def test_a_test_of_an_arrays_type(self):
+        """A .pex stores the type in `akThings is Form[]` as a kind of value that only such a test has."""
+        for kind in (".psc", ".pex"):
+            _, found = self.findings(os.path.join(FIX, "SfprArrayType" + kind))
+            self.assertEqual([(x["line"], x["call"]) for x in found], [(n, "Debug.Trace") for n in (9, 11, 13, 18)])
+
     def test_severity_and_exit_codes(self):
         code, f = self.findings(os.path.join(FIX, "SfprFixture.psc"))
         self.assertEqual(code, 1)
