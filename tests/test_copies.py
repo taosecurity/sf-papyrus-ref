@@ -101,6 +101,15 @@ class Copies(unittest.TestCase):
                     (pex, 14, REGISTER, "exact"), (pex, 14, REGISTER, "exact")]))  # and from its own event
                 self.assertEqual(differ, [])
 
+    def test_folders_in_small_letters(self):
+        """scripts/my goes with Scripts/Source/User/My, also where those are two folders."""
+        if os.path.exists(os.path.join(self.write({"scripts/x": ""}), "Scripts")):
+            self.skipTest("capitals and small letters name the same folder here")
+        sources = "Scripts/Source/User/My/"
+        files = {sources + "SfprOptions.psc": options(" DebugOnly"), sources + "SfprCaller.psc": CALLER,
+                 "scripts/my/SfprOptions.pex": fixture("SfprOptions.pex")}
+        self.assertEqual(self.calls(files), ([(sources + "SfprCaller.psc", 4, "SfprOptions.Refresh", "exact")], []))
+
     def test_copies_that_differ_in_a_flag(self):
         """One copy of Refresh is DebugOnly and the other isn't."""
         flagged, clean, pex = options(" DebugOnly"), options(), fixture("SfprOptions.pex")
