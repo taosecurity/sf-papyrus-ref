@@ -264,15 +264,31 @@ class Local(unittest.TestCase):
                             "  While True\n    Crate.Delete()\n    Wait(1.0)\n  EndWhile\nEndFunction\n"}, "--no-local")
         self.assertEqual(found, [("SfprUser.psc", 5, "ObjectReference.Delete", "exact")])
 
-    def test_a_copy_of_a_game_script_keeps_the_games_flags(self):
+    def after_build_local(self, cached, checked):
+        """What check finds in the checked scripts when build-local read the cached ones before."""
+        for name, text in cached.items():
+            with open(os.path.join(self.src, name), "w", encoding="utf-8") as f:
+                f.write(text)
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             ref_mod.main(["build-local", "--sources", self.src, "--cache", self.cache, "--quiet"])
-        found = self.check_folder({
-            "Parent.psc": "Scriptname Parent extends ScriptObject Native Hidden\nFunction Peek() native\n"
-                          "Function Mine() DebugOnly\nEndFunction\n",
-            "SfprUser.psc": "Scriptname SfprUser extends Parent\nFunction Go()\n  Peek()\n  Mine()\nEndFunction\n"},
-            "--cache", self.cache)
-        self.assertEqual(found, [("SfprUser.psc", 3, "Parent.Peek", "exact"), ("SfprUser.psc", 4, "Parent.Mine", "exact")])
+        return self.check_folder(checked, "--cache", self.cache)
+
+    def test_a_copy_of_a_game_script_keeps_the_games_flags(self):
+        """Keyword is the name of a game script; what it declares here is made up."""
+        found = self.after_build_local(
+            {"Keyword.psc": "Scriptname Keyword extends Form Native Hidden\nFunction Peek() native DebugOnly\n"},
+            {"Keyword.psc": "Scriptname Keyword extends Form Native Hidden\nFunction Peek() native\n"
+                            "Function Mine() DebugOnly\nEndFunction\n",
+             "SfprUser.psc": "Scriptname SfprUser extends Keyword\nFunction Go()\n  Peek()\n  Mine()\nEndFunction\n"})
+        self.assertEqual(found, [("SfprUser.psc", 3, "Keyword.Peek", "exact"), ("SfprUser.psc", 4, "Keyword.Mine", "exact")])
+
+    def test_an_own_script_counts_as_it_is_now(self):
+        """build-local read an older SfprUtil, where Say was DebugOnly and Tell wasn't."""
+        util = "Scriptname SfprUtil\nFunction Say() Global{}\nEndFunction\nFunction Tell() Global{}\nEndFunction\n"
+        found = self.after_build_local({"SfprUtil.psc": util.format(" DebugOnly", "")}, {
+            "SfprUtil.psc": util.format("", " DebugOnly"),
+            "SfprUser.psc": "Scriptname SfprUser\nFunction Go()\n  SfprUtil.Say()\n  SfprUtil.Tell()\nEndFunction\n"})
+        self.assertEqual(found, [("SfprUser.psc", 4, "SfprUtil.Tell", "exact")])
 
     def test_damaged_cache_warns(self):
         os.makedirs(os.path.dirname(self.cache), exist_ok=True)

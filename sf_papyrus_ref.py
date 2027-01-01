@@ -876,11 +876,14 @@ def with_source_flags(compiled, source):
             "members": [{**m, "flags": flags.get(m["name"].lower(), [])} for m in compiled["members"]]}
 
 
-def over_cached(checked, cached):
-    """A checked script's declarations. For a copy of a script that the cache has, such as one of the game's, the cached
-    functions and flags stay, and the copy gives its parent and the functions that only it has."""
+def over_cached(checked, cached, official):
+    """A checked script's declarations, where the cache has a script of that name. For a copy of one of the game's own
+    scripts (on the official list), the cached functions and flags stay, and the copy gives its parent and the functions
+    that only it has. Any other script can have changed since build-local read it, so the checked one counts."""
     if not cached:
         return checked
+    if not official:
+        return with_source_flags(checked, cached) if checked.get("compiled") else checked
     have = {m["name"].lower() for m in cached["members"] if m["kind"] != "struct"}
     return {**cached, "extends": checked["extends"], "members": cached["members"] + [
         m for m in checked["members"] if m["kind"] != "struct" and m["name"].lower() not in have]}
@@ -1038,7 +1041,7 @@ class Checker:
         if library is not None or checked:
             # What a check knows of scripts: the cache, the scripts being checked and the library, whose copy wins.
             merged = Local(None, use=False)
-            merged.scripts = {**local.scripts, **{key: over_cached(s, local.scripts.get(key))
+            merged.scripts = {**local.scripts, **{key: over_cached(s, local.scripts.get(key), ref.script_name(key))
                                                   for key, s in (checked or {}).items()}}
             for key, s in (library or {}).items():
                 old = merged.scripts.get(key)
