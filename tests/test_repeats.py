@@ -6,6 +6,7 @@ import importlib.util
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -68,6 +69,19 @@ class Repeats(unittest.TestCase):
             out.write(f.read())
         right = {"SfprOptions.psc": f"extends Quest\nEvent OnQuestInit()\n{CALL}EndEvent\n"}
         self.assertEqual([x[0] for x in self.found(right)], ["SfprOptions.pex"])
+
+    def test_the_games_own_scripts_in_the_same_run(self):
+        """The call then leads to the function that ScriptObject declares. A script that replaces it is followed."""
+        game = {"ScriptObject.psc": "Native Hidden\nFunction RegisterForGameplayOptionChangedEvent() native\n",
+                "Form.psc": "extends ScriptObject Native Hidden\n", "Quest.psc": "extends Form Native Hidden\n"}
+        once = "extends Quest\nFunction RegisterForGameplayOptionChangedEvent()\n"
+        self.assertEqual(self.found({
+            **game, "A.psc": f"extends Quest\n{LOAD}{CALL}EndEvent\n", "B.psc": f"{once}EndFunction\n{LOAD}{CALL}EndEvent\n",
+            "C.psc": f"{once}  Parent.RegisterForGameplayOptionChangedEvent()\nEndFunction\n{LOAD}{CALL}EndEvent\n"}),
+            [("A.psc", 3, "A.OnPlayerLoadGame", "exact"),
+             ("C.psc", 3, "C.OnPlayerLoadGame > C.RegisterForGameplayOptionChangedEvent", "exact")])
+        shutil.copy(os.path.join(FIXTURES, "SfprOptions.pex"), self.tmp.name)
+        self.assertEqual([x[0] for x in self.found({})], ["A.psc", "C.psc", "SfprOptions.pex"])
 
     def test_once_at_the_start_is_right(self):
         self.assertEqual(self.found({"A.psc": f"extends Quest\nEvent OnQuestInit()\n{CALL}EndEvent\n"

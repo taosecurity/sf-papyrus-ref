@@ -1444,7 +1444,9 @@ class Checker:
                     for line, name, on, chain in here["calls"].get(function, []):
                         low = name.lower()
                         onto, exact = self.goes_to(runs_on, here, low, on, chain)
-                        if low == REGISTERS and not onto and (here["where"], line, has["where"], event) not in known:
+                        # The checked scripts can hold the game's own ScriptObject, whose function this is.
+                        registers = low == REGISTERS and all(x["name"].lower() == "scriptobject" for _, x in onto)
+                        if registers and (here["where"], line, has["where"], event) not in known:
                             known.add((here["where"], line, has["where"], event))
                             findings += self.repeat_finding(here["where"], line, COMES_AGAIN[m["event"].lower()], way, typed)
                         for next_on, there in onto:
