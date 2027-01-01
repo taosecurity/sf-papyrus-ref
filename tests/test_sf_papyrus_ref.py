@@ -248,12 +248,13 @@ class Local(unittest.TestCase):
         folder = os.path.join(self.tmp.name, "mod")
         os.makedirs(folder, exist_ok=True)
         for name, text in files.items():
+            os.makedirs(os.path.dirname(os.path.join(folder, name)), exist_ok=True)
             with open(os.path.join(folder, name), "w", encoding="utf-8") as f:
                 f.write(text)
         out = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
             ref_mod.main(["check", folder, "--json", "--quiet", *options])
-        return [(os.path.basename(x["file"]), x["line"], x["call"], x["confidence"])
+        return [(os.path.relpath(x["file"], folder).replace("\\", "/"), x["line"], x["call"], x["confidence"])
                 for x in json.loads(out.getvalue())["findings"]]
 
     def test_a_call_on_the_mods_own_script_is_typed(self):
@@ -263,6 +264,30 @@ class Local(unittest.TestCase):
             "SfprUser.psc": "Scriptname SfprUser extends SfprCrate\nSfprCrate Property Crate Auto\nFunction Go()\n"
                             "  While True\n    Crate.Delete()\n    Wait(1.0)\n  EndWhile\nEndFunction\n"}, "--no-local")
         self.assertEqual(found, [("SfprUser.psc", 5, "ObjectReference.Delete", "exact")])
+
+    def test_two_versions_side_by_side(self):
+        """Each version's calls are judged by its own copies. In SfprBase, one version extends Quest and the other Form."""
+        util = "Scriptname SfprUtil\nFunction Say() Global{}\nEndFunction\n"
+        user = "Scriptname SfprUser extends SfprBase\nFunction Go()\n  SfprUtil.Say()\n  While True\n    Stop()\n" \
+               "    (Self as SfprUser).Tell()\n  EndWhile\nEndFunction\nFunction Tell(){}\nEndFunction\n"
+        self.assertEqual(self.check_folder({
+            "1.0/SfprUtil.psc": util.format(" DebugOnly"), "1.0/SfprUser.psc": user.format(" DebugOnly"),
+            "1.0/SfprBase.psc": "Scriptname SfprBase extends Form\nFunction Stop()\nEndFunction\n",
+            "1.1/SfprUtil.psc": util.format(""), "1.1/SfprUser.psc": user.format(""),
+            "1.1/SfprBase.psc": "Scriptname SfprBase extends Quest\nFunction Stop() BetaOnly\nEndFunction\n"},
+            "--no-local"),
+            [("1.0/SfprUser.psc", 3, "SfprUtil.Say", "exact"), ("1.0/SfprUser.psc", 6, "SfprUser.Tell", "exact"),
+             ("1.1/SfprUser.psc", 5, "SfprBase.Stop", "exact")])
+
+    def test_each_compiled_copy_has_the_flags_of_its_own_source(self):
+        """A .pex without a source of its own gets the cached flags."""
+        def copy(file, *flags, **more):
+            return file, {"name": "Util", "extends": "", "flags": [],
+                          "members": [{"name": "Say", "kind": "function", "flags": list(flags)}], **more}
+        cached = copy("", "betaonly")[1]
+        got = ref_mod.known_copies([copy("1.0/Source/My/Util.psc", "debugonly"), copy("1.1/Source/My/Util.psc"),
+                                    *(copy(f"{n}/My/Util.pex", compiled=True) for n in ("1.0", "1.1", "1.2"))], cached, None)
+        self.assertEqual([d["members"][0]["flags"] for _, d in got], [["debugonly"], [], ["debugonly"], [], ["betaonly"]])
 
     def after_build_local(self, cached, checked):
         """What check finds in the checked scripts when build-local read the cached ones before."""

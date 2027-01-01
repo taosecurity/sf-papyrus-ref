@@ -876,17 +876,54 @@ def with_source_flags(compiled, source):
             "members": [{**m, "flags": flags.get(m["name"].lower(), [])} for m in compiled["members"]]}
 
 
-def over_cached(checked, cached, official):
-    """A checked script's declarations, where the cache has a script of that name. For a copy of one of the game's own
-    scripts (on the official list), the cached functions and flags stay, and the copy gives its parent and the functions
-    that only it has. Any other script can have changed since build-local read it, so the checked one counts."""
-    if not cached:
-        return checked
-    if not official:
-        return with_source_flags(checked, cached) if checked.get("compiled") else checked
+def over_cached(checked, cached):
+    """The declarations of a checked copy of one of the game's own scripts: the cached functions and flags stay, and the
+    copy gives its parent and the functions that only it has."""
     have = {m["name"].lower() for m in cached["members"] if m["kind"] != "struct"}
     return {**cached, "extends": checked["extends"], "members": cached["members"] + [
         m for m in checked["members"] if m["kind"] != "struct" and m["name"].lower() not in have]}
+
+
+def nearness(near, file):
+    """How near a file is to the file `near`, to compare copies of a script: how many parts the two paths share from their
+    start, then how few others there are. Nothing is nearer than the file itself."""
+    here, there = (re.split(r"[\\/]", x) for x in (near, file))
+    return sum(1 for _ in itertools.takewhile(lambda p: p[0] == p[1], zip(here, there))), -len(there)
+
+
+def nearest(copies, near):
+    """Of a script's copies, [(file, declarations)], the one nearest to the file `near`, or the first of equals."""
+    return max(copies, key=lambda c: nearness(near, c[0]))
+
+
+def known_copies(copies, cached, official):
+    """A script's checked copies, [(file, declarations)], with what else is known of them. Only a copy of one of the game's
+    own scripts (on the official list) gives way to the cache: any other can have changed since build-local read it. A
+    .pex file holds no flags. It gets those of its .psc file, to which no other .pex copy is nearer, or the cached ones."""
+    out, compiled = [], [c for c in copies if c[1].get("compiled")]
+    for file, d in copies:
+        if d.get("compiled"):
+            source = [c for c in copies if not c[1].get("compiled") and nearest(compiled, c[0])[0] == file]
+            flags = nearest(source, file)[1] if source else cached
+            d = with_source_flags(d, flags) if flags else d
+        out.append((file, over_cached(d, cached) if cached and official else d))
+    return out
+
+
+class NearestCopies:
+    """Declarations by lowercase script name, as the file `near` sees them: of a script with more than one checked copy, it
+    is the nearest one."""
+
+    def __init__(self, scripts, copies, near):
+        self.scripts, self.copies, self.near, self.found = scripts, copies, near, {}
+
+    def get(self, key, default=None):
+        if key in self.copies and key not in self.found:
+            self.found[key] = nearest(self.copies[key], self.near)[1]
+        return self.found.get(key) or self.scripts.get(key, default)
+
+    def __contains__(self, key):
+        return key in self.scripts
 
 
 def script_files(path):
@@ -922,11 +959,12 @@ def differences(source_text, compiled):
     return [(a.get(k) or b[k])[0] for k in sorted(set(a) | set(b)) if k not in a or k not in b or a[k][1] != b[k][1]]
 
 
-def read_library(*paths):
+def read_library(*paths, copies=None):
     """(scripts, errors, not_used) for the .psc and .pex files below a library's folder, or in the paths to check. A
     script found both ways is read from its .psc file, which says which parameters have a default. not_used lists the
     other files that gave nothing: a second copy of a script, or a file without a script name; and a .pex file that
-    declares other functions than the .psc file that was read."""
+    declares other functions than the .psc file that was read. copies is a dict that gets every copy of each script, in the
+    order they were read: {lowercase script name: [(file, declarations)]}."""
     files = [f for p in paths for f in script_files(p) if f.lower().endswith((".psc", ".pex"))]
     scripts, errors, not_used, source, texts = {}, [], [], {}, {}
     for f in sorted(files, key=lambda x: x.lower().endswith(".pex")):
@@ -947,6 +985,8 @@ def read_library(*paths):
             continue
         for d in found:
             key = d["name"].lower()
+            if key and copies is not None:
+                copies.setdefault(key, []).append((f, d))
             if not key:
                 not_used.append({"file": f, "reason": "no script name could be read from it"})
             elif key not in scripts:
@@ -1037,16 +1077,19 @@ class Checker:
         self.library_calls, self.untyped, self.library_findings = 0, [], []
         # scripts called that neither the library nor the official list has, and names that nothing known declares
         self.not_in_library = set()
-        self.known = self
+        self.known, self.copies = self, {}
         if library is not None or checked:
-            # What a check knows of scripts: the cache, the scripts being checked and the library, whose copy wins.
+            # What a check knows of scripts: the cache, the scripts being checked and the library, whose copy wins. checked
+            # is {lowercase script name: [(file, declarations)]}; seen_from picks the copy when there are several.
             merged = Local(None, use=False)
-            merged.scripts = {**local.scripts, **{key: over_cached(s, local.scripts.get(key), ref.script_name(key))
-                                                  for key, s in (checked or {}).items()}}
+            checked = {key: known_copies(found, local.scripts.get(key), ref.script_name(key))
+                       for key, found in (checked or {}).items()}
+            merged.scripts = {**local.scripts, **{key: found[0][1] for key, found in checked.items()}}
+            self.copies = {key: found for key, found in checked.items() if len(found) > 1 and key not in (library or {})}
             for key, s in (library or {}).items():
                 old = merged.scripts.get(key)
                 merged.scripts[key] = with_source_flags(s, old) if old and s.get("compiled") else s
-            self.known = Checker(ref, merged)
+            self.merged, self.known = merged, Checker(ref, merged)
         if library is not None:
             # indexed once: a run holds thousands of calls against them
             self.holders, self.declared = {}, {e["name"].lower() for e in ref.entries if e["kind"] != "struct"}
@@ -1059,6 +1102,14 @@ class Checker:
         self.ref, self.local = ref, local
         self.allow = {x.strip().lower() for x in allow if x.strip()}
         self.creations, self.strict = creations, strict
+
+    def seen_from(self, path):
+        """What is known of scripts, for the calls in the checked file `path`: a call goes to the nearest copy."""
+        if not self.copies:
+            return self.known
+        local = Local(None, use=False)
+        local.scripts = NearestCopies(self.merged.scripts, self.copies, path)
+        return Checker(self.ref, local)
 
     def known_script(self, name):
         return bool(self.ref.script_name(name)) or name.lower() in self.local.scripts
@@ -1284,16 +1335,17 @@ class Checker:
             self.forms_skipped.append({**row, "reason": f"its {what} is not a constant in this script"
                                                         + (f" (called through {through})" if through else "")})
             return
+        known = self.seen_from(where)
         checks = []  # each cast with the record types it takes, None when any, or why that is not known
         for cast in casts:
             if cast.lower() in BUILT_IN_TYPES - {"var"}:  # what follows is a cast of a number, text or Bool
                 break
-            chain = [] if cast.lower() in {"", "var", "form", "scriptobject"} else self.known.chain_of(cast, own)
+            chain = [] if cast.lower() in {"", "var", "form", "scriptobject"} else known.chain_of(cast, own)
             takes = next((pluginread.SCRIPT_RECORDS[s.lower()] for s in chain
                           if s.lower() in pluginread.SCRIPT_RECORDS), None)
             if chain and not takes:
                 takes = f"which record types {cast} can be is not known"
-                if not self.known.known_script(chain[-1]):
+                if not known.known_script(chain[-1]):
                     takes += f", because {chain[-1]} was not found"
             checks.append((cast, takes))
         self.form_calls.append((row, checks, sure))
@@ -1399,9 +1451,7 @@ class Checker:
         """The checked file of this script that a call in the file near goes to, or None. Of several, it is one of the
         same kind, .psc or .pex, and then the one in the nearest folder."""
         def closeness(s):
-            here, there = (re.split(r"[\\/]", x["where"]) for x in (near, s))
-            same = next((i for i, (a, b) in enumerate(zip(here, there)) if a != b), 0)
-            return s["compiled"] == near["compiled"], same
+            return s["compiled"] == near["compiled"], nearness(near["where"], s["where"])
         return max(self.walked.get(script.lower(), []), key=closeness, default=None)
 
     def line_of(self, s):
@@ -1471,7 +1521,8 @@ class Checker:
     def check_psc(self, path, text):
         info = pscread.read_calls(text)
         own = (info["name"] or os.path.splitext(os.path.basename(path))[0], info["extends"])
-        findings, known = [], self.known
+        findings, known = [], self.seen_from(path)
+        self.known = known
         if self.forms:
             constants, gets, own_calls, outside = pscread.read_constants(text), [], {}, {}
             for c in info["calls"]:
@@ -1519,7 +1570,8 @@ class Checker:
 
     def check_pex(self, path, data):
         pex = pexread.read_pex(data, path)
-        findings, known = [], self.known
+        findings, known = [], self.seen_from(path)
+        self.known = known
         for obj in pex["objects"]:
             own = (obj["name"], obj["extends"])
             own_fns = {f["name"].lower() for f in obj["functions"]}
@@ -1648,7 +1700,8 @@ def cmd_check(ref, a):
                            "library's scripts."), file=sys.stderr)
             return 2
     # A file that can't be read is reported below, when it is checked.
-    checked = read_library(*a.paths)[0]
+    checked = {}
+    read_library(*a.paths, copies=checked)
     ch = Checker(ref, a.local, allow, a.creations, a.strict, library, plugins is not None, checked)
     findings, n = [], 0
     for p in a.paths:

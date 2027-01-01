@@ -135,6 +135,12 @@ class Repeats(unittest.TestCase):
             "old/Alias.psc": alias, "old/Mine.psc": f"extends Quest\nFunction Setup()\n{CALL}EndFunction\n"}),
             [("old/Mine.psc", 3, "Alias.OnPlayerLoadGame > Mine.Setup", "exact")])
 
+    def test_a_call_on_its_own_type_stays_in_its_file(self):
+        self.assertEqual(self.found({
+            "new/Mine.psc": "extends Quest\nFunction Setup()\nEndFunction\n",
+            "old/Mine.psc": f"extends Quest\n{LOAD}  (Self as Mine).Setup()\nEndEvent\nFunction Setup()\n{CALL}EndFunction\n"}),
+            [("old/Mine.psc", 6, "Mine.OnPlayerLoadGame > Mine.Setup", "exact")])
+
     def test_allow(self):
         self.assertEqual(self.found({"A.psc": f"extends Quest\n{LOAD}{CALL}EndEvent\n"}, "--allow",
                                     "ScriptObject.RegisterForGameplayOptionChangedEvent"), [])
