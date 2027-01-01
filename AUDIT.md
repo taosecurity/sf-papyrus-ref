@@ -2,6 +2,12 @@
 
 Backfilled on 2026-12-04 from our review notes; each review ran on the date in its heading.
 
+## Release review of 0.5.0 (2027-01-01)
+
+- `/code-review high` ran five rounds on the changes since v0.4.1, and every finding was counted, also small ones. Round 1 (e4ed3cd..a83cbdb) had 11 findings, 5 of them blocking; they were fixed in the commits up to 80a1536. Rounds 2 and 3 had 7 and 8 findings, 4 of them blocking each time. All of these were about which of several differing copies of a script counts, and the first two answers were wrong on made-up scripts that 0.4.1 gets right. 3ed2558 replaced them with one simple rule: when copies of a script differ, `check` matches calls as 0.4.1 did and says so. 741 cases with such copies give the same as 0.4.1. Round 4 (4f3854f..ca2579b) had 7 findings, 1 of them blocking: a fix for folder names on Linux had no test. ba700c5 added it. Round 5 (ca2579b..7c24747) had 1 finding and 0 blocking.
+- `/security-review` ran on the same five ranges. Round 1 had 1 finding: a path with a null byte stopped a whole request to the MCP server. It was fixed in b91d204. Rounds 2 to 5 found nothing.
+- Not fixed, because they were seen on made-up scripts only: the warning about option changes can follow the first of two versions that differ only in an `Import` line, and can go on to an imported script when a parent's copies differ. With `--forms`, a parent's copies that differ only in the plugin they look in are not named in the note.
+
 ## Release review of 0.4.1 (2026-12-22)
 
 - `/code-review high` ran three rounds on the changes since v0.4.0, and every finding was counted, also small ones and ones older than the changes. Round 1 (v0.4.0..b479c68) had 7 findings, 1 of them blocking: a false error from `check --forms` on an optimized `.pex`. It was fixed in 6cfc47e, and 663f265 and 797a8aa made the README clearer. Round 2 (v0.4.0..797a8aa) had 8 findings, 1 of them blocking: a corrected `.psc` hid the wrong IDs of its older `.pex` from `check --forms`. It was fixed in 4cc07ad, and d7c5f29 and 00045f5 corrected the docs. Both fixes have tests that fail without them. Round 3 (v0.4.0..00045f5) had 6 findings and 0 blocking.

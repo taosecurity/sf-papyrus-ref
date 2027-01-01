@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.0 (unreleased)
+## 0.5.0 (2027-01-01)
 
 `check` can report more than 0.4.1 does for the same scripts. Run your checks again.
 
@@ -13,7 +13,7 @@
 - **`check`, `callers`, `html` and `build-local` read an event whose sender has a namespace**, such as `Event MyMod:Sender.OnReady(...)`. 0.4.1 has this bug: in a `.psc` file it skips the whole event without a word, so the calls in it are neither checked nor found.
 - **`check` uses the other scripts that it checks.** A call on one of your own scripts is matched to that script's own function when the tool can tell the object's type. 0.4.1 has this gap without `--library`: it matches such a call by name only, so `Other.Trace("...")` on your own script with a `Trace` function gets the warning about `Debug.Trace`. Such false warnings are gone where the tool can tell the object's type. A call through a property that a parent script declares, a function's result or a chain such as `a.b.Trace()` is still matched by name and marked `[name only]`. A call of your own function that is marked `DebugOnly` in a parent script or another script of yours now gets that warning, which is an error with `--creations`.
 - **`check` judges your own scripts as they are now.** 0.4.1 has this bug when `build-local` has read one of your scripts: it goes by the flags that the script had then. A `.pex` holds no flags: without its `.psc` in the same place, it still gets those that `build-local` read.
-- **`check` says when the run holds copies of a script that differ in their functions, flags or parent**, such as two versions of your mod. A note names the scripts (`copies_that_differ` in `--json`), and calls are then matched as in 0.4.1. Check one version at a time.
+- **`check` says when the run holds copies of a script that differ in their functions, flags or parent**, such as two versions of your mod. A note names the scripts (`copies_that_differ` in `--json`), and calls are then matched as in 0.4.1. The note also names copies that differ only in calls that lead to a registration for option changes; then only the warning about option changes is affected. Check one version at a time.
 - **`check` reads a file once when you name it twice.** 0.4.1 reports its findings twice.
 - **`check` reads a `.pex` file that tests an array's type**, such as `akThings is Form[]`. 0.4.1 has this bug: it says `unknown value type 8`, checks nothing in that file and ends with exit code 2.
 
