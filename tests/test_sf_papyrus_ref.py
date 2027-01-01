@@ -243,6 +243,37 @@ class Local(unittest.TestCase):
         got = {(x["call"], x["confidence"]) for x in ch.check_psc("Mine.psc", psc)}
         self.assertEqual(got, {("Debug.Notification", "exact"), ("Parent.Peek", "exact")})
 
+    def check_folder(self, files, *options):
+        """[(file, line, call, confidence)] that check finds in a folder holding these files."""
+        folder = os.path.join(self.tmp.name, "mod")
+        os.makedirs(folder, exist_ok=True)
+        for name, text in files.items():
+            with open(os.path.join(folder, name), "w", encoding="utf-8") as f:
+                f.write(text)
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            ref_mod.main(["check", folder, "--json", "--quiet", *options])
+        return [(os.path.basename(x["file"]), x["line"], x["call"], x["confidence"])
+                for x in json.loads(out.getvalue())["findings"]]
+
+    def test_a_call_on_the_mods_own_script_is_typed(self):
+        """Without this, SfprCrate's calls are matched by name: Delete is missed and Wait is taken for Utility's."""
+        found = self.check_folder({
+            "SfprCrate.psc": "Scriptname SfprCrate extends ObjectReference\nFunction Wait(Float afTime)\nEndFunction\n",
+            "SfprUser.psc": "Scriptname SfprUser extends SfprCrate\nSfprCrate Property Crate Auto\nFunction Go()\n"
+                            "  While True\n    Crate.Delete()\n    Wait(1.0)\n  EndWhile\nEndFunction\n"}, "--no-local")
+        self.assertEqual(found, [("SfprUser.psc", 5, "ObjectReference.Delete", "exact")])
+
+    def test_a_copy_of_a_game_script_keeps_the_games_flags(self):
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            ref_mod.main(["build-local", "--sources", self.src, "--cache", self.cache, "--quiet"])
+        found = self.check_folder({
+            "Parent.psc": "Scriptname Parent extends ScriptObject Native Hidden\nFunction Peek() native\n"
+                          "Function Mine() DebugOnly\nEndFunction\n",
+            "SfprUser.psc": "Scriptname SfprUser extends Parent\nFunction Go()\n  Peek()\n  Mine()\nEndFunction\n"},
+            "--cache", self.cache)
+        self.assertEqual(found, [("SfprUser.psc", 3, "Parent.Peek", "exact"), ("SfprUser.psc", 4, "Parent.Mine", "exact")])
+
     def test_damaged_cache_warns(self):
         os.makedirs(os.path.dirname(self.cache), exist_ok=True)
         with open(self.cache, "w", encoding="utf-8") as f:

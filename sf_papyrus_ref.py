@@ -865,6 +865,16 @@ def with_source_flags(compiled, source):
             "members": [{**m, "flags": flags.get(m["name"].lower(), [])} for m in compiled["members"]]}
 
 
+def over_cached(checked, cached):
+    """A checked script's declarations. For a copy of a script that the cache has, such as one of the game's, the cached
+    functions and flags stay, and the copy gives its parent and the functions that only it has."""
+    if not cached:
+        return checked
+    have = {m["name"].lower() for m in cached["members"] if m["kind"] != "struct"}
+    return {**cached, "extends": checked["extends"], "members": cached["members"] + [
+        m for m in checked["members"] if m["kind"] != "struct" and m["name"].lower() not in have]}
+
+
 def script_files(path):
     """The .psc and .pex files below a folder, or the one file given."""
     if not os.path.isdir(path):
@@ -1012,15 +1022,15 @@ class Checker:
         self.library_calls, self.untyped, self.library_findings = 0, [], []
         # scripts called that neither the library nor the official list has, and names that nothing known declares
         self.not_in_library = set()
-        if library is not None or forms:
-            # What --library and --forms know of scripts: the cache, the scripts being checked and the library, whose
-            # copy wins.
+        self.known = self
+        if library is not None or checked:
+            # What a check knows of scripts: the cache, the scripts being checked and the library, whose copy wins.
             merged = Local(None, use=False)
-            merged.scripts = dict(local.scripts)
-            for newer in (checked or {}, library or {}):
-                for key, s in newer.items():
-                    old = merged.scripts.get(key)
-                    merged.scripts[key] = with_source_flags(s, old) if old and s.get("compiled") else s
+            merged.scripts = {**local.scripts, **{key: over_cached(s, local.scripts.get(key))
+                                                  for key, s in (checked or {}).items()}}
+            for key, s in (library or {}).items():
+                old = merged.scripts.get(key)
+                merged.scripts[key] = with_source_flags(s, old) if old and s.get("compiled") else s
             self.known = Checker(ref, merged)
         if library is not None:
             # indexed once: a run holds thousands of calls against them
@@ -1363,7 +1373,7 @@ class Checker:
     def check_psc(self, path, text):
         info = pscread.read_calls(text)
         own = (info["name"] or os.path.splitext(os.path.basename(path))[0], info["extends"])
-        findings, known = [], self if self.library is None else self.known
+        findings, known = [], self.known
         if self.forms:
             constants, gets, own_calls, outside = pscread.read_constants(text), [], {}, {}
             for c in info["calls"]:
@@ -1406,7 +1416,7 @@ class Checker:
 
     def check_pex(self, path, data):
         pex = pexread.read_pex(data, path)
-        findings, known = [], self if self.library is None else self.known
+        findings, known = [], self.known
         for obj in pex["objects"]:
             own = (obj["name"], obj["extends"])
             own_fns = {f["name"].lower() for f in obj["functions"]}
@@ -1528,7 +1538,7 @@ def cmd_check(ref, a):
                            "library's scripts."), file=sys.stderr)
             return 2
     # A file that can't be read is reported below, when it is checked.
-    checked = read_library(*a.paths)[0] if library is not None or plugins is not None else None
+    checked = read_library(*a.paths)[0]
     ch = Checker(ref, a.local, allow, a.creations, a.strict, library, plugins is not None, checked)
     findings, n = [], 0
     for p in a.paths:
