@@ -69,6 +69,14 @@ class Mcp(unittest.TestCase):
         self.assertEqual(by_id[None]["error"]["code"], -32700)  # the "not json" line
         self.assertEqual(len(out), 10)  # the notification got no reply
 
+    def test_a_path_that_cannot_be_one(self):
+        """A path with a null byte is an error of its own, and the other path is still checked."""
+        out = session({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "papyrus_check", "arguments": {
+            "paths": ["a\0b.psc", os.path.join(FIX, "SfprOptions.psc")]}}})
+        got = out[0]["result"]["structuredContent"]
+        self.assertEqual((got["errors"], got["exit_code"]), (["a\0b.psc: not found"], 2))
+        self.assertEqual([x["rule"] for x in got["findings"]], ["repeat-registration"])
+
     def test_callers_and_check_options(self):
         with tempfile.TemporaryDirectory() as tmp:
             src, lib, data = (os.path.join(tmp, x) for x in ("sources", "library", "data"))

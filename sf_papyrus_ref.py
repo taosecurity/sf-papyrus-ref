@@ -1706,9 +1706,9 @@ def cmd_check(ref, a):
             print(one_line(f"Error: no readable .psc or .pex script in {folder}. Pass the folder that holds the "
                            "library's scripts."), file=sys.stderr)
             return 2
-    # A file that can't be read is reported below, when it is checked.
+    # A path that isn't there and a file that can't be read are reported below, when they are checked.
     checked = {}
-    read_library(*a.paths, copies=checked)
+    read_library(*(p for p in a.paths if os.path.exists(p)), copies=checked)
     ch = Checker(ref, a.local, allow, a.creations, a.strict, library, plugins is not None, checked)
     findings, n = [], 0
     for p in a.paths:
