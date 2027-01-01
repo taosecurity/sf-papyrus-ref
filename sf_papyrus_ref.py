@@ -837,10 +837,9 @@ RULES = {
                             "OnQuestInit"),
 }
 # The events that come again and again in one playthrough, and what each one comes with. The name in front is that of the
-# sender of a remote event, which a .pex file spells ::remote_Actor_OnPlayerLoadGame.
+# sender of a remote event: Actor.OnPlayerLoadGame, which a .pex file spells ::remote_Actor_OnPlayerLoadGame.
 COMES_AGAIN = {"onplayerloadgame": "load of a save", "onlocationchange": "change of location"}
-SENT_BY = re.compile(rf"(?i)(?:(?:::remote_)?(?P<sender>(?:{pscread.IDENT}:)*{pscread.IDENT}?)[._])?"
-                     rf"(?P<event>{'|'.join(COMES_AGAIN)})")
+SENT_BY = re.compile(rf"(?i)(?:::remote_(?P<sent>.+)_|(?P<sender>.+)\.)?(?P<event>{'|'.join(COMES_AGAIN)})")
 REGISTERS = "registerforgameplayoptionchangedevent"
 # DebugOnly calls that only do nothing on consoles. With --creations they stay warnings; any other DebugOnly call
 # (QuitGame, ExecuteConsole, SetGodMode ...) is an error. sf-mod-check's creations-debug rule warns about the same
@@ -1497,7 +1496,8 @@ class Checker:
                     events.setdefault(name, s)
             for event, has in events.items():
                 m = SENT_BY.fullmatch(has["names"][event])
-                first = f"{has['name']}.{m['sender'] + '.' if m['sender'] else ''}{m['event']}"
+                sender = m["sent"] or m["sender"]
+                first = f"{has['name']}.{sender + '.' if sender else ''}{m['event']}"
                 steps, seen = [(start, has, event, [first], True)], set()
                 for runs_on, here, function, way, typed in steps:  # it grows as it goes: the shortest ways come first
                     for line, name, on, chain in here["calls"].get(function, []):

@@ -89,7 +89,8 @@ class Repeats(unittest.TestCase):
                                               f"  ;{CALL}  UnregisterForGameplayOptionChangedEvent()\nEndEvent\n"}), [])
 
     def test_only_the_event_itself_counts(self):
-        self.assertEqual(self.found({"A.psc": f"extends Quest\nFunction HandleOnPlayerLoadGame()\n{CALL}EndFunction\n"}), [])
+        for name in ("HandleOnPlayerLoadGame", "Handle_OnPlayerLoadGame"):
+            self.assertEqual(self.found({"A.psc": f"extends Quest\nFunction {name}()\n{CALL}EndFunction\n"}), [])
 
     def test_a_call_goes_to_the_script_of_its_type(self):
         """Other has a Setup too, and nothing that comes again calls it."""
