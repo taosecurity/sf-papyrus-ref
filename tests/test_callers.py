@@ -419,6 +419,23 @@ class Callers(unittest.TestCase):
         self.assertEqual(len(out.splitlines()), 2)
         self.assertNotIn("\x1b", out)
 
+    def test_an_event_whose_sender_has_a_namespace_is_read(self):
+        """Event MyMod:Sender.OnReady(...) listens to another script's event. What is inside it was skipped."""
+        src = os.path.join(self.tmp.name, "remote")
+        os.makedirs(src)
+        with open(os.path.join(src, "SfprListener.psc"), "w", encoding="utf-8") as f:
+            f.write("Scriptname SfprListener extends Quest\n"
+                    "Event SfprMod:Parts:Sender.OnReady(SfprMod:Parts:Sender akSender, Var[] akArgs)\n"
+                    "  SetStage(10)\n  While IsRunning()\n    Utility.Wait(1.0)\n  EndWhile\nEndEvent\n"
+                    "Event SfprMod:Sender.OnReady(SfprMod:Sender akSender, Var[] akArgs)\n"
+                    "  SetStage(20)\nEndEvent\n")
+        rows = [(r["line"], r["function"]) for r in self.rows("SetStage", sources=src)[1]["results"]]
+        self.assertEqual(rows, [(3, "SfprMod:Parts:Sender.OnReady"), (9, "SfprMod:Sender.OnReady")])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            ref_mod.main(["check", src, "--no-local", "--json", "--quiet"])
+        self.assertEqual([(x["line"], x["call"]) for x in json.loads(out.getvalue())["findings"]], [(5, "Utility.Wait")])
+
 
 if __name__ == "__main__":
     unittest.main()

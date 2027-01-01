@@ -62,6 +62,14 @@ class Base(unittest.TestCase):
 
 
 class Html(Base):
+    def test_an_event_whose_sender_has_a_namespace_gets_a_row_and_its_calls(self):
+        with open(os.path.join(self.src, "Hears.psc"), "w", encoding="utf-8") as f:
+            f.write("Scriptname Hears extends Parent\nEvent NS:Deep.OnPing(NS:Deep akSender, Child akWho)\n  Slow()\n"
+                    "EndEvent\n")
+        self.assertEqual(call("html", "--sources", self.src, "--out", self.out)[0], 0)
+        self.assertIn('id="m-ns:deep.onping"', self.page("s/Hears.html"))
+        self.assertIn("3 places call this function.", self.page("s/Parent.html"))
+
     def test_builds_pages_and_links_calls(self):
         code, out, err = call("html", "--sources", self.src, "--out", self.out, "--json")
         self.assertEqual(code, 0, err)
