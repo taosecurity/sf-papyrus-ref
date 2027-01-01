@@ -225,7 +225,7 @@ class Forms(unittest.TestCase):
         def looked(*paths):
             _, out, _ = run(*paths, "--forms", "--data", self.data, "--json")
             doc = json.loads(out)
-            return sorted((x["line"], x["call"].split("(")[1].split(",")[0]) for x in doc["findings"]), doc
+            return sorted((x["line"], x["call"].split("(")[1].split(",")[0]) for x in doc["findings"] if "(" in x["call"]), doc
 
         for ext, given in files.items():
             with self.subTest(ext):
@@ -248,13 +248,12 @@ class Forms(unittest.TestCase):
                 self.assertIn((mended, 3), [(x["file"], x["line"]) for x in doc["forms_looked_up"]])
                 # Each wrapper's own line says the same in both files.
                 self.assertEqual(len({x["reason"] for x in doc["forms_not_checked"] if x["line"] == 4}), 1)
-        with self.subTest("two copies of a parent that differ: neither is followed"):
+        with self.subTest("the README's limit: of two copies of a parent, the first one read counts"):
             old = os.path.join(self.tmp.name, "SfprBaseFetch.psc")
             with open(old, "w", encoding="utf-8") as f:
                 f.write("Scriptname SfprBaseFetch extends Quest\n")
-            for given in ((old, *files[".psc"]), (*files[".psc"], old)):
-                rows, doc = looked(*given)
-                self.assertEqual((rows, [x["script"] for x in doc["copies_that_differ"]]), ([], ["SfprBaseFetch"]))
+            self.assertEqual(looked(old, *files[".psc"])[0], [])
+            self.assertEqual(looked(*files[".psc"], old)[0], child)
         with self.subTest("a .pex of an older source beside it: each kind goes to its own"):
             folder = os.path.join(self.tmp.name, "both")
             shutil.copytree(FIXTURES, folder, ignore=lambda _, found: [x for x in found if x[:-4] not in names])
@@ -270,6 +269,14 @@ class Forms(unittest.TestCase):
                                 ignore=lambda _, found: [x for x in found if x[:-4] not in names or x[-4:] != ext])
             rows, doc = looked(os.path.join(self.tmp.name, "apart"))
             self.assertEqual((rows, doc["copies_that_differ"]), (together, []))
+        with self.subTest("a lookup in an If, which a .pex casts to Bool"):
+            kid = os.path.join(self.tmp.name, "SfprKid.psc")
+            with open(kid, "w", encoding="utf-8") as f:
+                f.write("Scriptname SfprKid extends SfprBranch\nFunction Run()\n  After(0x0008FC)\nEndFunction\n")
+            pex = os.path.join(self.tmp.name, "SfprBranch.pex")
+            shutil.copy(os.path.join(FIXTURES, "SfprBranch.pex"), pex)
+            _, doc = looked(os.path.join(FIXTURES, "SfprBranch.psc"), pex, kid)
+            self.assertEqual([x["line"] for x in doc["findings"] if x["file"] == kid], [3])
         with self.subTest("a parent that is not checked"):
             self.assertEqual(looked(files[".psc"][0], files[".psc"][2])[0], [])
 

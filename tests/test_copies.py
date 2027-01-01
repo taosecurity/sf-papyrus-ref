@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: MIT
 # SPDX-FileCopyrightText: 2026 Richard Bejtlich
-"""Tests for check when a run holds several copies of a script, on made-up scripts and the compiled fixtures SfprOptions and
-SfprOptionsAlias. Run: python -I -m unittest discover -s tests"""
+"""Tests for check when a run holds several copies of a script, on made-up scripts and the compiled fixtures SfprOptions,
+SfprOptionsAlias and SfprOptionsMore. When copies differ, check does what 0.4.1 did: the findings expected there, all but
+those of the repeat-registration rule, are what the released 0.4.1 prints for the same files.
+Run: python -I -m unittest discover -s tests"""
 import contextlib
 import importlib.util
 import io
@@ -22,6 +24,7 @@ CALL = "  RegisterForGameplayOptionChangedEvent()\n"
 CALLER = "Scriptname SfprCaller extends Quest\nSfprOptions Property Work Auto\nFunction Go()\n  Work.Refresh()\nEndFunction\n"
 ALIAS = "Scriptname SfprLoad extends ReferenceAlias\nSfprOptions Property Work Auto\nEvent OnPlayerLoadGame()\n" \
         "  Work.Refresh()\nEndEvent\n"
+TRACE = "Function Trace(String asText)\nEndFunction\n"
 TYPE = "Scriptname SfprType extends {}\n"
 GET = 'Game.GetFormFromFile({}, "{}.esm")'
 
@@ -99,7 +102,7 @@ class Copies(unittest.TestCase):
                 self.assertEqual(differ, [])
 
     def test_copies_that_differ_in_a_flag(self):
-        """One copy of Refresh is DebugOnly and the other isn't, so nothing is said of the call."""
+        """One copy of Refresh is DebugOnly and the other isn't."""
         flagged, clean, pex = options(" DebugOnly"), options(), fixture("SfprOptions.pex")
         for name, files in {
                 "Base and User": {"Scripts/Source/Base/SfprOptions.psc": flagged, "Scripts/Source/User/SfprOptions.psc": clean,
@@ -149,22 +152,49 @@ class Copies(unittest.TestCase):
         found, differ, doc = self.check(files, paths=("1.0", os.path.join("1.1", "..", "1.0"), odd, "1.1/SfprCaller.psc"))
         self.assertEqual((len(found), differ, doc["files"]), (1, [], 2))
 
-    def test_a_call_on_its_own_script_means_its_own_file(self):
-        """SfprChild extends one of the two, and which one isn't known."""
-        own = "Scriptname SfprOwn extends Quest\nSfprChild Property Child Auto\nFunction Go()\n  (Self as SfprOwn).Tell()\n" \
-              "  Child.Tell()\nEndFunction\nFunction Tell(){}\nEndFunction\n"
-        files = {"1.0/SfprOwn.psc": own.format(" DebugOnly"), "1.1/SfprOwn.psc": own.format(""),
-                 "1.1/SfprChild.psc": "Scriptname SfprChild extends SfprOwn\n"}
-        self.assertEqual(self.calls(files), ([("1.0/SfprOwn.psc", 4, "SfprOwn.Tell", "exact")], ["SfprOwn"]))
+    def test_what_build_local_knows_stays(self):
+        """A source that is newer than its .pex or than a backup, with a cache of the same source."""
+        new = options(" DebugOnly") + TRACE
+        kid = "Scriptname SfprKid extends SfprOptions\nFunction Go()\n  Refresh()\n  Trace(\"x\")\n  (Self as SfprKid).Go()\n" \
+              "EndFunction\n"
+        cache = self.build_local({"SfprOptions.psc": new, "SfprKid.psc": kid})
+        for other in ({"Scripts/SfprOptions.pex": fixture("SfprOptions.pex")}, {"Backup/SfprOptions.psc": options()}):
+            files = {"Scripts/Source/SfprOptions.psc": new, "Scripts/Source/SfprKid.psc": kid, **other}
+            self.assertEqual(self.calls(files, cache=cache),
+                             ([("Scripts/Source/SfprKid.psc", 3, "SfprOptions.Refresh", "exact")], ["SfprOptions"]))
 
-    def test_a_compiled_call_on_its_own_type(self):
-        """The same in a .pex, and with --library, which has the parent of SfprOwn and no Tell."""
-        new = fixture("SfprOwn.psc").decode()
-        files = {"1.0/SfprOwn.psc": new.replace("Tell()\nEnd", "Tell() DebugOnly\nEnd"), "1.1/SfprOwn.psc": new,
-                 "1.0/SfprOwn.pex": fixture("SfprOwn.pex"), "1.1/SfprOwn.pex": fixture("SfprOwn.pex")}
-        want = [("1.0/SfprOwn.pex", 5, "SfprOwn.Tell", "exact"), ("1.0/SfprOwn.psc", 5, "SfprOwn.Tell", "exact")]
-        for more in (), ("--library", self.write({"SfprOptions.psc": "Scriptname SfprOptions\n"})):
-            self.assertEqual(self.check(files, *more)[:2], (want, ["SfprOwn"]))
+    def test_flags_that_build_local_knows(self):
+        """A .pex without its source gets them, so it agrees with a source in another place. A copy of a game script has its
+        own beside copies that differ."""
+        cache = self.build_local({"SfprOptions.psc": options(" DebugOnly")})
+        self.assertEqual(self.calls({"1.0/SfprOptions.pex": fixture("SfprOptions.pex"), "1.1/SfprOptions.psc": options(
+            " DebugOnly"), "SfprCaller.psc": CALLER}, cache=cache),
+            ([("SfprCaller.psc", 4, "SfprOptions.Refresh", "exact")], []))
+        game = "Scriptname Game\nActor Function GetPlayer() Global{}\nEndFunction\n"
+        files = {"Game.psc": game.format(" DebugOnly"), "1.0/SfprType.psc": TYPE.format("Quest"),
+                 "SfprKid.psc": "Scriptname SfprKid\nFunction Go()\n  Game.GetPlayer()\nEndFunction\n"}
+        library, cache = self.write({"SfprLib.psc": "Scriptname SfprLib\n"}), self.build_local({"Game.psc": game.format("")})
+        self.assertEqual(self.check(files, "--library", library, cache=cache)[:2], ([], []))
+        self.assertEqual(self.check({**files, "1.1/SfprType.psc": TYPE.format("Form")}, "--library", library, cache=cache)[:2],
+                         ([("SfprKid.psc", 3, "Game.GetPlayer", "exact")], ["SfprType"]))
+
+    def test_a_function_of_a_parent_and_of_an_import(self):
+        """Foo is the parent's, not that of the imported script, which needs an argument."""
+        parent = "Scriptname SfprP extends Quest\nFunction Foo()\nEndFunction\n"
+        files = {"1.0/SfprP.psc": parent, "1.1/SfprP.psc": parent + TRACE, "SfprKid.psc":
+                 "Scriptname SfprKid extends SfprP\nImport SfprU\nFunction Go()\n  Foo()\nEndFunction\n"}
+        other = "Scriptname SfprU\nFunction Foo({}) Global DebugOnly\nEndFunction\n"
+        self.assertEqual(self.calls({**files, "SfprU.psc": other.format("")}), ([], ["SfprP"]))
+        library = self.write({"SfprU.psc": other.format("Int a")})
+        self.assertEqual(self.check(files, "--library", library)[:2], ([], ["SfprP"]))
+
+    def test_a_library_that_is_compiled(self):
+        """It has the flags of the checked source."""
+        flagged = options(" DebugOnly")
+        library = self.write({"SfprOptions.pex": fixture("SfprOptions.pex")})
+        self.assertEqual(self.check({"1.0/SfprOptions.psc": flagged, "1.1/SfprOptions.psc": flagged + TRACE,
+                                     "SfprCaller.psc": CALLER}, "--library", library)[:2],
+                         ([("SfprCaller.psc", 4, "SfprOptions.Refresh", "exact")], ["SfprOptions"]))
 
     def test_a_game_script_keeps_the_games_flags(self):
         user = "Scriptname SfprUser\nFunction Go()\n  Debug.Notification(\"\")\nEndFunction\n"
@@ -197,13 +227,17 @@ class Copies(unittest.TestCase):
                 self.assertEqual(([x[2] for x in found], differ), (want, ["SfprOptions"]))
 
     def test_option_changes_in_copies_that_differ_elsewhere(self):
-        """Only what leads to the registration counts. Copies that say the same give one warning."""
+        """Only what leads to the registration counts, and it counts for this rule alone: calls are still matched to the
+        scripts. Copies that say the same give one warning."""
         more = "Function Other()\n  {}()\nEndFunction\n"
         one, two = options("", CALL, more.format("Stop")), options("", CALL, more.format("Start"))
         self.assertEqual(self.check({"1.0/SfprOptions.psc": one, "1.1/SfprOptions.psc": two, "1.0/SfprLoad.psc": ALIAS,
                                      "1.1/SfprLoad.psc": ALIAS})[:2], ([("1.0/SfprOptions.psc", 10, REGISTER, "exact")], []))
         self.assertEqual(self.check({"1.0/SfprOptions.psc": one, "1.1/SfprOptions.psc": options("", "", more.format("Stop")),
                                      "Patch/SfprLoad.psc": ALIAS.replace("Refresh", "Other")})[:2], ([], []))
+        files = {"1.0/SfprOptions.psc": options(" DebugOnly", CALL), "1.1/SfprOptions.psc": options(" DebugOnly"),
+                 "SfprLoad.psc": ALIAS}
+        self.assertEqual(self.check(files)[:2], ([("SfprLoad.psc", 4, "SfprOptions.Refresh", "exact")], ["SfprOptions"]))
 
     def test_option_changes_in_two_places_that_say_the_same(self):
         """Each kind's calls go to the file of their own kind, also when the other stands in another place."""
@@ -213,11 +247,40 @@ class Copies(unittest.TestCase):
         self.assertEqual((sorted({x[:2] for x in found}), len(found), differ),
                          ([("pex/SfprOptions.pex", 14), ("psc/SfprOptions.psc", 15)], 4, []))
 
-    def test_option_changes_in_copies_with_other_flags(self):
-        """The way is the same in both."""
-        found, differ, _ = self.check({"1.0/SfprOptions.psc": options("", CALL), "SfprLoad.psc": ALIAS,
-                                       "1.1/SfprOptions.psc": options(" DebugOnly", CALL)})
-        self.assertEqual((found, differ), ([("1.0/SfprOptions.psc", 7, REGISTER, "exact")], ["SfprOptions"]))
+    def test_option_changes_by_parent_and_import(self):
+        """Only a source names its imports, and only a .pex knows the type in a.b.Refresh()."""
+        source = fixture("SfprOptions.psc")
+        imports = source.replace(b"Quest\n", b"Quest\nImport SfprLoad\n")
+        apart = {f"{k}/{n}.{k}": fixture(f"{n}.{k}") for k in ("pex", "psc") for n in ("SfprOptions", "SfprOptionsMore")}
+        for files in ({"pex/SfprOptions.pex": fixture("SfprOptions.pex"), "psc/SfprOptions.psc": imports},
+                      {"old/SfprOptions.psc": source, "psc/SfprOptions.psc": imports}):
+            found, differ, _ = self.check({**files, "psc/SfprLoad.psc": ALIAS})
+            self.assertEqual((("psc/SfprOptions.psc", 15, REGISTER, "exact") in found, differ), (True, []))
+        more = ALIAS.replace("SfprOptions", "SfprOptionsMore").replace("Refresh", "Again")
+        found, differ, _ = self.check({**apart, "psc/SfprLoad.psc": more})
+        self.assertEqual((found.count(("psc/SfprOptions.psc", 14, REGISTER, "exact")), differ), (2, []))
+
+    def test_option_changes_by_self_or_parent(self):
+        """The script's own Refresh doesn't register, and its parent's does."""
+        kid = "Scriptname SfprKid extends SfprOptions\nFunction Again()\n  {}Refresh()\nEndFunction\nFunction Refresh()\n" \
+              "EndFunction\n"
+        files = {"SfprOptions.psc": options("", CALL), "1.0/SfprKid.psc": kid.format("Parent."),
+                 "1.1/SfprKid.psc": kid.format(""), "SfprLoad.psc": ALIAS.replace("SfprOptions", "SfprKid").replace("Refresh", "Again")}
+        self.assertEqual(self.check(files)[:2], ([], ["SfprKid"]))
+
+    def test_option_changes_beside_copies_that_differ(self):
+        """Another script's copies differ. The way still goes through a script that only names its parent, and not to a parent
+        that it had when build-local read it."""
+        files = {"1.0/SfprType.psc": TYPE.format("Quest"), "1.1/SfprType.psc": TYPE.format("Form"),
+                 "SfprOptions.psc": "Scriptname SfprOptions extends SfprParent\n",
+                 "SfprParent.psc": options("", CALL).replace("SfprOptions", "SfprParent")}
+        for kind in (".psc", ".pex"):
+            found = self.check({**files, "SfprOptionsAlias" + kind: fixture("SfprOptionsAlias" + kind)})[:2]
+            self.assertEqual(found, ([("SfprParent.psc", 7, REGISTER, "exact")], ["SfprType"]))
+            found = self.check({**files, "SfprOptions.psc": TYPE.format("Quest").replace("SfprType", "SfprOptions"),
+                                "SfprOptionsAlias" + kind: fixture("SfprOptionsAlias" + kind)},
+                               cache=self.build_local({"SfprOptions.psc": files["SfprOptions.psc"]}))[:2]
+            self.assertEqual(found, ([], ["SfprType"]))
 
     def test_option_changes_by_way_of_another_script(self):
         """In the two copies, Refresh calls Again on another object, or is another parent's."""
@@ -247,14 +310,13 @@ class Copies(unittest.TestCase):
     def test_library(self):
         """SfprType extends the library's script in one version, and has the function itself in the other."""
         library = self.write({"SfprLib.psc": "Scriptname SfprLib\nFunction Spin()\nEndFunction\n"})
-        own = "  (Self as SfprType).Gone()\nEndFunction\n"
-        old = TYPE.format("SfprLib") + "Function Go()\n" + own
-        new = TYPE.format("SfprLib") + "Function Gone()\n" + own
+        old = TYPE.format("SfprLib")
+        new = TYPE.format("Quest") + "Function Gone()\nEndFunction\n"
         user = "Scriptname SfprUser\nSfprType Property Thing Auto\nFunction Go()\n  Thing.Gone()\nEndFunction\n"
-        found, differ, doc = self.check({"1.0/SfprType.psc": old, "1.1/SfprType.psc": new, "1.1/SfprUser.psc": user,
-                                         "Patch/SfprUser.psc": user}, "--library", library)
-        self.assertEqual((found, differ), ([("1.0/SfprType.psc", 3, "SfprLib.Gone", "exact")], ["SfprType"]))
-        self.assertEqual({x["reason"] for x in doc["not_typed"]}, {"the script SfprType has copies in this run that differ"})
+        for files, want in (({"1.0/SfprType.psc": old, "1.1/SfprType.psc": new}, ["SfprLib.Gone"]),
+                            ({"1.0/SfprType.psc": new, "1.1/SfprType.psc": old}, [])):
+            found, differ, _ = self.check({**files, "1.1/SfprUser.psc": user}, "--library", library)
+            self.assertEqual(([x[2] for x in found], differ), (want, ["SfprType"]))
 
     def test_library_has_the_script_too(self):
         """Then the library's copy counts, also for calls on its own type."""
@@ -269,45 +331,43 @@ class Copies(unittest.TestCase):
         return self.check(files, "--forms", "--data", data)
 
     def test_forms_cast(self):
-        """A Quest record is right for one version of SfprType only."""
+        """The first copy counts, also when they differ only in a function."""
         user = f"Scriptname SfprUser extends Quest\nFunction Go()\n  {GET.format('0x801', 'SfprA')} as SfprType\n" \
                "  CastAs(\"SfprType\")\nEndFunction\n"
-        found, differ, doc = self.forms({"1.0/SfprType.psc": TYPE.format("ObjectReference"), "1.1/SfprUser.psc": user,
-                                         "1.1/SfprType.psc": TYPE.format("Quest"), "Patch/SfprUser.psc": user})
-        self.assertEqual((found, differ), ([], ["SfprType"]))
-        self.assertEqual({x["reason"] for x in doc["forms_not_checked"]}, {
-            "its ID holds record type QUST, and which record types SfprType can be is not known, because SfprType has copies "
-            "in this run that differ"})
-        self.assertEqual([x["found"] for x in doc["cast_as"]], [True, True])
+        placed = TYPE.format("ObjectReference")
+        error = [("SfprUser.psc", 3, GET.format("0x000801", "SfprA"), "exact")]
+        for one, two, want in ((placed, TYPE.format("Quest"), error), (placed, placed + TRACE, error),
+                               (TYPE.format("Quest"), placed, [])):
+            found, differ, doc = self.forms({"1.0/SfprType.psc": one, "1.1/SfprType.psc": two, "SfprUser.psc": user})
+            self.assertEqual((found, differ), (want, ["SfprType"]))
+            self.assertEqual([x["found"] for x in doc["cast_as"]], [True])
 
-    def test_forms_calls(self):
-        """In each version, Fetch looks in another plugin, has another default, casts to another type, tests something first
-        or returns what it kept, so a call of it isn't followed."""
-        base = "Scriptname SfprFetch extends Quest\nForm Function Fetch(Int aiID = {})\n  Return " + GET.format(
-            "aiID", "{}") + "\nEndFunction\n"
-        child = "Scriptname SfprChild extends SfprFetch\nFunction Go()\n  Fetch({})\nEndFunction\n"
-        old = base.format("0x801", "SfprA")
-        for new, arg in ((base.format("0x801", "SfprB"), "0x802"), (base.format("0x802", "SfprA"), ""),
-                         (old.replace("\nEnd", " as ObjectReference\nEnd"), "0x801"),
-                         (old.replace("  Return", "  If aiID\n  EndIf\n  Return"), "0x802"),
-                         (old.replace("  Return", "  Form kept =").replace("\nEnd", "\n  Return kept\nEnd"),
-                          "0x801) as ObjectReference  ;")):
-            files = {"1.0/SfprFetch.psc": old, "1.1/SfprFetch.psc": new, "1.1/SfprChild.psc": child.format(arg)}
-            self.assertEqual(self.forms(files)[:2], ([], ["SfprFetch"]))
-        files = {"1.0/SfprFetch.psc": old, "1.1/SfprFetch.psc": old, "1.1/SfprChild.psc": child.format("0x802")}
-        self.assertEqual(self.forms(files)[:2],
-                         ([("1.1/SfprChild.psc", 3, 'Game.GetFormFromFile(0x000802, "SfprA.esm")', "exact")], []))
+    def test_forms_flags(self):
+        """Without --library, the scripts that --forms reads give no flags when copies differ."""
+        flagged = options(" DebugOnly")
+        self.assertEqual(self.forms({"1.0/SfprOptions.psc": flagged, "1.1/SfprOptions.psc": options(), "SfprCaller.psc": CALLER})
+                         [:2], ([], ["SfprOptions"]))
 
     def test_the_note(self):
-        """One note for all such scripts, with five names and a count."""
-        folder = self.write({f"{v}/Sfpr{n}.psc": f"Scriptname Sfpr{n} extends {v}\n" for v in ("Form", "Quest") for n in range(6)})
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
-            ref_mod.main(["check", folder, "--quiet", "--no-local"])
-        self.assertEqual(out.getvalue().splitlines()[0],
-                         "note: the run holds copies that differ of 6 scripts: Sfpr0, Sfpr1, Sfpr2, Sfpr3, Sfpr4 and 1 more. "
-                         "Calls on them were matched by name only or left out. Check one version of your mod at a time, with "
-                         "each .pex compiled from its .psc.")
+        """One note for all such scripts, with five names and a count, and what check did instead."""
+        names = [f"Sfpr{n}" for n in range(6)]
+        six = {f"{v}/{n}.psc": f"Scriptname {n} extends {v}\n" for v in ("Form", "Quest") for n in names}
+        one = {"1.0/SfprOptions.psc": options("", CALL), "1.1/SfprOptions.psc": options(), "SfprLoad.psc": ALIAS}
+        start = "note: 6 scripts have copies that differ: Sfpr0, Sfpr1, Sfpr2, Sfpr3, Sfpr4 and 1 more. check used "
+        end = "Option changes were followed through your other scripts, but not through these. Check one version of your mod " \
+              "at a time, or only its .psc files."
+        library = self.write({"SfprLib.psc": "Scriptname SfprLib\n"})
+        data = self.write({"SfprA.esm": plugin((b"QUST", 0x801))})
+        for files, more, want in (
+                (six, (), start + "none of your other scripts for this run, as 0.4.1 did. " + end),
+                (six, ("--library", library), start + "only the first copy it read of each for this run, as 0.4.1 did. " + end),
+                (six, ("--forms", "--data", data), start + "none of your other scripts, and for --forms the first copy of each "
+                                                           "for this run, as 0.4.1 did. " + end),
+                (one, (), "note: 1 script has copies that differ: SfprOptions. " + end)):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+                ref_mod.main(["check", self.write(files), "--quiet", "--no-local", *more])
+            self.assertIn(want, out.getvalue().splitlines())
 
 
 if __name__ == "__main__":

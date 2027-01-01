@@ -885,37 +885,25 @@ def over_cached(checked, cached):
 
 def place(path):
     """Where a script stands: its folder, without the folders named Source and User, so a .psc stands beside its .pex."""
-    folder = os.path.dirname(os.path.normcase(os.path.abspath(path)))
-    return tuple(x for x in re.split(r"[\\/]", folder) if x.lower() not in ("source", "user"))
+    folder = os.path.dirname(os.path.abspath(path)).lower()
+    return tuple(x for x in re.split(r"[\\/]", folder) if x not in ("source", "user"))
 
 
-def parent_of(s):
-    """A script's parent in lowercase. A .pex file names ScriptObject where the source names none."""
-    return (s["extends"] or "ScriptObject").lower()
-
-
-def declares(s):
-    """What a call can depend on in a script's declarations: its parent, each function's number of parameters, and flags."""
-    shape = {low: count for low, (_, count) in callable_shape(s["members"]).items()}
-    return parent_of(s), shape, {(m["name"].lower(), f) for m in s["members"] if m["name"].lower() in shape
-                                 for f in effective_source_flags(s, m) & {"betaonly", "debugonly"}}
-
-
-def known_copies(copies, cached, official):
-    """[(declarations, what declares gives)] for a script's checked copies, [(file, declarations, source text or "")], with
-    what else is known of them. Only a copy of one of the game's own scripts (on the official list) gives way to the cache:
-    any other can have changed since build-local read it. A .pex file holds no flags. It gets those of the .psc file that
-    stands in the same place, or else the cached ones."""
-    out = []
-    for file, d, text in copies:
-        if d.get("compiled"):
+def copies_agree(copies, cached):
+    """Whether a script's checked copies, [(file, declarations, source text or "")], name the same parent and declare the
+    same functions with the same number of parameters and the same flags. A .pex file holds no flags, so it is taken to
+    have those of the .psc file in the same place, or else the cached ones."""
+    def declares(file, d, text):
+        if text:  # a full property's Get and Set are no functions of the script
+            d = pscread.read_declarations(pscread.without_properties(text))
+        else:
             source = next((s for f, s, t in copies if t and place(f) == place(file)), cached)
             d = with_source_flags(d, source) if source else d
-        says = d
-        if text and len(copies) > 1:  # a full property's Get and Set are no functions of the script
-            says = pscread.read_declarations(pscread.without_properties(text))
-        out.append((over_cached(d, cached) if cached and official else d, declares(says)))
-    return out
+        shape = {low: count for low, (_, count) in callable_shape(d["members"]).items()}
+        flags = {(m["name"].lower(), f) for m in d["members"] if m["name"].lower() in shape
+                 for f in effective_source_flags(d, m) & {"betaonly", "debugonly"}}
+        return (d["extends"] or "ScriptObject").lower(), shape, flags  # a .pex names ScriptObject where a .psc has none
+    return len(copies) < 2 or all(declares(*c) == declares(*copies[0]) for c in copies[1:])
 
 
 def script_files(*paths):
@@ -1078,28 +1066,24 @@ class Checker:
         # scripts called that neither the library nor the official list has, and names that nothing known declares
         self.not_in_library = set()
         self.known = self
-        # For a script with several checked files, {(file, lowercase name): that file's row of known_copies}, and the
-        # lowercase names of the scripts whose copies differ: the tool doesn't choose between those.
-        self.copies, self.differ = {}, set()
+        # The checked scripts whose copies differ, and those that only repeat_registrations doesn't follow for it.
+        self.differ, self.not_followed = set(), set()
         if library is not None or checked:
             # What a check knows of scripts: the cache, the scripts being checked and the library, whose copy wins. checked
-            # is what read_library's copies gets.
-            merged = Local(None, use=False)
+            # is what read_library's copies gets, and the first copy counts. Only a copy of one of the game's own scripts
+            # (on the official list) gives way to the cache: any other can have changed since build-local read it. When
+            # copies differ, all is as in 0.4.1: no copy gives way, and without a library known is for --forms only.
+            merged, checked = Local(None, use=False), checked or {}
             merged.scripts = dict(local.scripts)
-            for key, found in (checked or {}).items():
-                official = ref.script_name(key)
-                known = known_copies(found, local.scripts.get(key), official)
-                if len(found) > 1:
-                    self.copies.update({(file, key): row for (file, *_), row in zip(found, known)})
-                if all(says == known[0][1] for _, says in known):
-                    merged.scripts[key] = known[0][0]
-                else:
-                    self.differ.add(key)
-                    if not official:
-                        merged.scripts.pop(key, None)
-            for key, s in (library or {}).items():
-                old = merged.scripts.get(key)
-                merged.scripts[key] = with_source_flags(s, old) if old and s.get("compiled") else s
+            self.differ = {key for key, found in checked.items() if not copies_agree(found, local.scripts.get(key))}
+            first = {key: found[0][1] for key, found in checked.items()}
+            if not self.differ:
+                first.update({key: over_cached(s, local.scripts[key]) for key, s in first.items()
+                              if key in local.scripts and ref.script_name(key)})
+            for newer in (first, library or {}):
+                for key, s in newer.items():
+                    old = merged.scripts.get(key)
+                    merged.scripts[key] = with_source_flags(s, old) if old and s.get("compiled") else s
             self.known = Checker(ref, merged)
         if library is not None:
             # indexed once: a run holds thousands of calls against them
@@ -1113,36 +1097,6 @@ class Checker:
         self.ref, self.local = ref, local
         self.allow = {x.strip().lower() for x in allow if x.strip()}
         self.creations, self.strict = creations, strict
-
-    def own_function(self, path, own, chain, name):
-        """resolve's answer for a call on the checked file's own script when other copies of it differ: it means that file's
-        function. [] for any other call."""
-        key = own[0].lower()
-        if (chain[:1] != [own[0]] or key not in self.differ or key in (self.library or {})
-                or (path, key) not in self.copies):  # a file without a readable name has its file's name
-            return []
-        s = self.copies[path, key][0]
-        return [(s["name"], effective_source_flags(s, m), "exact") for m in s["members"]
-                if m["name"].lower() == name.lower() and m["kind"] != "struct"]
-
-    def copy_of(self, script, files, near, says):
-        """The one of a script's checked files that a call in the file near goes to, or None. A .psc and a .pex in one place
-        are one copy, and a call goes to the file of its own kind there. Copies that differ in their parent or functions, or
-        in what says gives for them, are not chosen between."""
-        def full(s):
-            return self.copies.get((s["where"], script.lower()), ("", ""))[1][:2], says(s)
-        places = {}
-        for s in files:
-            places.setdefault(place(s["where"]), []).append(s)
-        able = [s for group in places.values()
-                for s in [x for x in group if x["compiled"] == near["compiled"]] or group]
-        if any(full(s) != full(able[0]) for s in able[1:]):
-            self.differ.add(script.lower())
-            return None
-        return next((s for s in able if s["compiled"] == near["compiled"]), able[0] if able else None)
-
-    def not_known(self, script):
-        return f"{script} " + ("has copies in this run that differ" if script.lower() in self.differ else "was not found")
 
     def known_script(self, name):
         return bool(self.ref.script_name(name)) or name.lower() in self.local.scripts
@@ -1284,7 +1238,7 @@ class Checker:
         if not ours:  # one of the game's own scripts never leads to the library
             lost = [s for s in lost if not self.ref.script_name(s)]
         if lost:
-            self.not_typed(where, line, name, holders, f"the script {self.not_known(known.spelled(lost[0]))}")
+            self.not_typed(where, line, name, holders, f"the script {known.spelled(lost[0])} was not found")
             return
         if not ours:
             return
@@ -1308,14 +1262,10 @@ class Checker:
         """Note the lookups of every script that was read. A call without an object that no function of its own script
         answers goes to the nearest script in its line of parents that has one, when all of those are being checked. A
         .psc file's calls go to its parents' .psc files and a .pex file's to their .pex files, or to the other kind when
-        that is the only one: the two can differ, and the game runs the .pex. Copies that differ aren't followed."""
-        def lookups(s):
-            # A .pex keeps no defaults, and gets those of a .psc here. It has its functions in another order.
-            defaults = next((x["defaults"] for x in (s, *files[s["own"][0].lower()]) if x["defaults"]), {})
-            return sorted(str((*g[1:], defaults.get(g[1].lower()))).lower() for g in s["gets"])
-        files = {}
+        that is the only one: the two can differ, and the game runs the .pex. Of two copies, the first one read counts."""
+        first = {}
         for s in self.form_scripts:
-            files.setdefault(s["own"][0].lower(), []).append(s)
+            first.setdefault((s["own"][0].lower(), s["compiled"]), s)
             s["answers"] = {fn: [(s["where"], *site) for site in sites] for fn, sites in s["calls"].items()}
         for s in self.form_scripts:
             for fn, sites in s["outside"].items():
@@ -1323,7 +1273,7 @@ class Checker:
                 while at and fn not in at["names"] and at["own"][0].lower() not in seen:
                     seen.add(at["own"][0].lower())
                     parent = at["own"][1].lower()
-                    at = self.copy_of(parent, files.get(parent, []), s, lookups)
+                    at = first.get((parent, s["compiled"])) or first.get((parent, not s["compiled"]))
                 if at and fn in at["names"]:
                     at["answers"].setdefault(fn, []).extend((s["where"], *site) for site in sites)
         for s in self.form_scripts:
@@ -1372,18 +1322,17 @@ class Checker:
             self.forms_skipped.append({**row, "reason": f"its {what} is not a constant in this script"
                                                         + (f" (called through {through})" if through else "")})
             return
-        known = self.known
         checks = []  # each cast with the record types it takes, None when any, or why that is not known
         for cast in casts:
             if cast.lower() in BUILT_IN_TYPES - {"var"}:  # what follows is a cast of a number, text or Bool
                 break
-            chain = [] if cast.lower() in {"", "var", "form", "scriptobject"} else known.chain_of(cast, own)
+            chain = [] if cast.lower() in {"", "var", "form", "scriptobject"} else self.known.chain_of(cast, own)
             takes = next((pluginread.SCRIPT_RECORDS[s.lower()] for s in chain
                           if s.lower() in pluginread.SCRIPT_RECORDS), None)
             if chain and not takes:
                 takes = f"which record types {cast} can be is not known"
-                if not known.known_script(chain[-1]):
-                    takes += f", because {self.not_known(chain[-1])}"
+                if not self.known.known_script(chain[-1]):
+                    takes += f", because {chain[-1]} was not found"
             checks.append((cast, takes))
         self.form_calls.append((row, checks, sure))
 
@@ -1391,7 +1340,7 @@ class Checker:
         """Note one CastAs call. name is the script name it gives, or anything else when it isn't a constant."""
         name = name if isinstance(name, str) else None
         self.cast_as.append({"file": where, "line": line, "script": name,
-                             "found": None if name is None else self.known.known_script(name) or name.lower() in self.differ})
+                             "found": None if name is None else self.known.known_script(name)})
 
     def look_up_forms(self, plugins):
         """(findings, errors) for the noted calls. Each plugin is read once."""
@@ -1485,14 +1434,27 @@ class Checker:
                                                            "compiled": compiled, "names": names, "calls": by_function})
 
     def goes_on(self, script, near):
-        """The checked file of this script that a call in the file near goes to, or None: near itself when it is its own."""
-        def steps(s):  # an event of another object is Actor.OnInit in a .psc, and ::remote_Actor_OnInit in a .pex
-            return {(fn.removeprefix("::remote_").replace(".", "_"), name.lower(), on,
-                     *(x.lower() for x in chain if x.lower() in self.walked))
+        """The checked file of this script that a call in the file near goes to, or None: near itself when it is its own. A
+        .psc and a .pex in one place are one copy, and a call goes to the file of its own kind there. Copies that differ, in
+        their declarations or in the calls that can lead to a registration, are not chosen between."""
+        def steps(s, other):  # what a call is made on shows in a .psc and a .pex in different ways, and so does the name
+            # of another object's event: Actor.OnInit and ::remote_Actor_OnInit
+            same_kind = s["compiled"] == other["compiled"]
+            return {(fn.removeprefix("::remote_").replace(".", "_"), name.lower(), same_kind and on,
+                     *(x.lower() for x in chain if same_kind and on == "other"))
                     for fn, calls in s["calls"].items() for _, name, on, chain in calls if name.lower() in self.leads}
-        if script.lower() == near["name"].lower():
+        key, places = script.lower(), {}
+        if key == near["name"].lower():
             return near
-        return self.copy_of(script, self.walked.get(script.lower(), []), near, steps)
+        for s in self.walked.get(key, []):
+            places.setdefault(place(s["where"]), []).append(s)
+        able = [s for group in places.values()
+                for s in [x for x in group if x["compiled"] == near["compiled"]] or group]
+        able.sort(key=lambda s: s["compiled"] != near["compiled"])
+        if key in self.differ or any(steps(s, able[0]) != steps(able[0], s) for s in able[1:]):
+            self.not_followed.add(key)
+            return None
+        return able[0] if able else None
 
     def line_of(self, s):
         """A checked script file, then its parents' files as far as they were checked."""
@@ -1580,7 +1542,7 @@ class Checker:
         # Find, Add, Clear ... on an array: its own functions, not those of what it holds.
         info["calls"] = [c for c in info["calls"] if not type_called_on(c).endswith("[]")]
         own = (info["name"] or os.path.splitext(os.path.basename(path))[0], info["extends"])
-        findings, known = [], self.known
+        findings, known = [], self if self.differ and self.library is None else self.known
         if self.forms:
             constants, gets, own_calls, outside = pscread.read_constants(text), [], {}, {}
             for c in info["calls"]:
@@ -1604,7 +1566,7 @@ class Checker:
         self.walk_later(path, own, False, {**{n: n for n in info["own"]},
                                            **{c["function"].lower(): c["function"] for c in info["calls"]}},
                         [(c["function"], c["line"], c["name"], c["target"][0] if c["target"][0] in ("self", "parent") else
-                          "other", info["imports"] if c["target"][0] == "self" else known.target_chain(own, c, path))
+                          "other", info["imports"] if c["target"][0] == "self" else self.known.target_chain(own, c, path))
                          for c in info["calls"]])
         for c in info["calls"]:
             kind, val = c["target"]
@@ -1619,16 +1581,15 @@ class Checker:
             if (kind == "self" or kind == "var" and val.lower() == own[0].lower()) and c["name"].lower() in info["own"]:
                 continue  # Name(), Self.Name() or OwnScript.Name(): the script's own function, not an official one
             chain = known.target_chain(own, c, path)
-            mine = self.own_function(path, own, chain, c["name"])
-            findings += self.judge(path, c["line"], c["name"], mine or known.resolve(chain, c["name"]), c["loop"])
-            if self.library is not None and not mine:
+            findings += self.judge(path, c["line"], c["name"], known.resolve(chain, c["name"]), c["loop"])
+            if self.library is not None:
                 lost_name = val.rstrip("[]") if kind == "var" and not chain else ""
                 self.library_call(path, c["line"], chain, c["name"], c["args"], own[0], lost_name=lost_name)
         return findings
 
     def check_pex(self, path, data):
         pex = pexread.read_pex(data, path)
-        findings, known = [], self.known
+        findings, known = [], self if self.differ and self.library is None else self.known
         for obj in pex["objects"]:
             own = (obj["name"], obj["extends"])
             own_fns = {f["name"].lower() for f in obj["functions"]}
@@ -1663,7 +1624,7 @@ class Checker:
                     on = ("parent" if op == "callparent" else "self" if op == "callmethod" and str(target).lower() == "self"
                           else "other")
                     typed = target if op == "callstatic" else types.get(str(target).lower(), "") if on == "other" else ""
-                    walk.append((fn["name"], where_line, called, on, known.chain_of(typed, own)))
+                    walk.append((fn["name"], where_line, called, on, self.known.chain_of(typed, own)))
                     if op == "callstatic":
                         if args[0][1].lower() == own[0].lower() and args[1][1].lower() in own_fns:
                             own_calls.setdefault(args[1][1].lower(), []).append(site)
@@ -1691,10 +1652,9 @@ class Checker:
                         self.cast_as_call(path, where_line, values[0])
                     in_loop = any(a <= i <= b for a, b in loops)
                     chain = known.chain_of(on, own)
-                    mine = self.own_function(path, own, chain, name)
-                    findings += self.judge(path, where_line, name, mine or known.resolve(chain, name), in_loop)
+                    findings += self.judge(path, where_line, name, known.resolve(chain, name), in_loop)
                     passed = len(args) - (2 if op == "callparent" else 3)  # after the name, object and result
-                    if self.library is not None and not mine:
+                    if self.library is not None:
                         self.library_call(path, where_line, chain, name, passed, own[0])
             self.walk_later(path, own, True, {f["name"].lower(): f["name"] for f in obj["functions"]}, walk)
             if self.forms:
@@ -1769,7 +1729,8 @@ def cmd_check(ref, a):
         f, e = ch.look_up_forms(plugins)
         findings += f
         errors += e
-    differ = [{"script": checked[k][0][1]["name"], "files": [f for f, *_ in checked[k]]} for k in sorted(ch.differ) if k in checked]
+    differ = [{"script": checked[k][0][1]["name"], "files": [f for f, *_ in checked[k]]}
+              for k in sorted(ch.differ | ch.not_followed) if k in checked]
     if a.json:
         extra = {} if library is None else {"library": os.path.abspath(folder), "library_scripts": len(library),
                                             "library_not_used": not_used,
@@ -1800,9 +1761,13 @@ def cmd_check(ref, a):
                                "constant in this script"))
         if differ:
             more = f" and {len(differ) - 5} more" if len(differ) > 5 else ""
-            print(one_line(f"note: the run holds copies that differ of {many(len(differ), 'script')}: "
-                           f"{', '.join(x['script'] for x in differ[:5])}{more}. Calls on them were matched by name only or "
-                           "left out. Check one version of your mod at a time, with each .pex compiled from its .psc."))
+            used = "only the first copy it read of each" if library is not None else \
+                "none of your other scripts" + ("" if plugins is None else ", and for --forms the first copy of each")
+            print(one_line(f"note: {len(differ)} script{' has' if len(differ) == 1 else 's have'} copies that differ: "
+                           f"{', '.join(x['script'] for x in differ[:5])}{more}. "
+                           + (f"check used {used} for this run, as 0.4.1 did. " if ch.differ else "")
+                           + "Option changes were followed through your other scripts, but not through these. "
+                           "Check one version of your mod at a time, or only its .psc files."))
         for e in errors:
             print(one_line(f"Error: {e}"), file=sys.stderr)
         errs = sum(x["severity"] == "error" for x in findings)
