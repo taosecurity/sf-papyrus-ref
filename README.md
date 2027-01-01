@@ -286,7 +286,7 @@ Each call of `RegisterForGameplayOptionChangedEvent` adds one more registration,
 ```
 > sf-papyrus-ref check tests\fixtures\SfprOptions.psc
 sf-papyrus-ref 0.5.0 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
-tests\fixtures\SfprOptions.psc:14: warning: ScriptObject.RegisterForGameplayOptionChangedEvent is called again at every load of a save: SfprOptions.Actor.OnPlayerLoadGame > SfprOptions.Refresh. The save keeps every registration, so one option change then runs OnGameplayOptionChanged many times. Call it once, in OnQuestInit
+tests\fixtures\SfprOptions.psc:14: warning: ScriptObject.RegisterForGameplayOptionChangedEvent is called again at every load of a save: SfprOptions.Actor.OnPlayerLoadGame > SfprOptions.Refresh. The save keeps every registration, so one option change then runs OnGameplayOptionChanged many times. Call it in an event that runs once, such as OnQuestInit in a quest script or OnAliasInit in an alias script
 It checked 1 file and found 0 errors and 1 warning.
 ```
 

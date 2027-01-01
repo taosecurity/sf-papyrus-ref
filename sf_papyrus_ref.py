@@ -833,8 +833,8 @@ RULES = {
     "debugonly": ("warning", "is DebugOnly: it does nothing in release builds on Xbox and PlayStation"),
     "latent-loop": ("warning", "is Latent and is called inside a loop: each pass waits for it to finish"),
     "repeat-registration": ("warning", "is called again at every {when}: {way}. The save keeps every registration, so "
-                            "one option change then runs OnGameplayOptionChanged many times. Call it once, in "
-                            "OnQuestInit"),
+                            "one option change then runs OnGameplayOptionChanged many times. Call it in an event that "
+                            "runs once, such as OnQuestInit in a quest script or OnAliasInit in an alias script"),
 }
 # The events that come again and again in one playthrough, and what each one comes with. The name in front is that of the
 # sender of a remote event: Actor.OnPlayerLoadGame, which a .pex file spells ::remote_Actor_OnPlayerLoadGame.

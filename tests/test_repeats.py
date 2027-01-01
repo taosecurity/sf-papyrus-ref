@@ -60,7 +60,8 @@ class Repeats(unittest.TestCase):
             self.assertEqual([(x["line"], x["message"]) for x in j["findings"]], [
                 (line, f"ScriptObject.RegisterForGameplayOptionChangedEvent is called again at every {when}: {way}. The "
                        "save keeps every registration, so one option change then runs OnGameplayOptionChanged many times. "
-                       "Call it once, in OnQuestInit") for line, when, way in ways])
+                       "Call it in an event that runs once, such as OnQuestInit in a quest script or OnAliasInit in an "
+                       "alias script") for line, when, way in ways])
             self.assertEqual({(x["severity"], x["confidence"]) for x in j["findings"]}, {("warning", "exact")})
 
     def test_an_old_compiled_script_beside_a_right_source_is_found(self):
