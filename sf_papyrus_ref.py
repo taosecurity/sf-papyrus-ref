@@ -1052,6 +1052,12 @@ Passed = collections.namedtuple("Passed", "at")
 BUILT_IN_TYPES = {"bool", "int", "float", "string", "var"}
 
 
+def type_called_on(call):
+    """The type that a call from read_calls is made on, as the script gives it to a cast or a variable, or ""."""
+    kind, val = call["target"]
+    return val if kind == "cast" else call["types"].get(val.lower(), "") if kind == "var" else ""
+
+
 def casts_after(code, i, types):
     """(types, value): what the result of the call at code[i] is cast to on the spot, in order, and what holds it then:
     a temp of the compiler's, or None when it went into a variable of the script."""
@@ -1520,6 +1526,8 @@ class Checker:
 
     def check_psc(self, path, text):
         info = pscread.read_calls(text)
+        # Find, Add, Clear ... on an array: its own functions, not those of what it holds.
+        info["calls"] = [c for c in info["calls"] if not type_called_on(c).endswith("[]")]
         own = (info["name"] or os.path.splitext(os.path.basename(path))[0], info["extends"])
         findings, known = [], self.seen_from(path)
         self.known = known
@@ -1562,8 +1570,7 @@ class Checker:
                 continue  # Name(), Self.Name() or OwnScript.Name(): the script's own function, not an official one
             chain = known.target_chain(own, c, path)
             findings += self.judge(path, c["line"], c["name"], known.resolve(chain, c["name"]), c["loop"])
-            on = val if kind == "cast" else c["types"].get(val.lower(), "") if kind == "var" else ""
-            if self.library is not None and not on.endswith("[]"):  # Find, Add ...: the array's own
+            if self.library is not None:
                 lost_name = val.rstrip("[]") if kind == "var" and not chain else ""
                 self.library_call(path, c["line"], chain, c["name"], c["args"], own[0], lost_name=lost_name)
         return findings
@@ -1796,12 +1803,11 @@ def source_line(lines, code, num):
 
 def called_on(ch, own, info, call, where):
     """(declaring script, the object's type) for one call; ("", type or "") when no known script declares it."""
-    kind, val = call["target"]
-    obj = val if kind == "cast" else call["types"].get(val.lower(), "") if kind == "var" else ""
+    obj = type_called_on(call)
     if obj.endswith("[]"):
         return "Array", obj  # Find, Add, Clear ...: a function of the array itself, not of what it holds
     chain = ch.target_chain(own, call, where)
-    imports = info["imports"] if kind == "self" else []
+    imports = info["imports"] if call["target"][0] == "self" else []
     for s in chain + imports + ch.root_of(chain):
         if ch.flags_on(s, call["name"])[1]:
             return s, s if s in imports and s not in chain else chain[0]

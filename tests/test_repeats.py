@@ -98,6 +98,16 @@ class Repeats(unittest.TestCase):
             "Mine.psc": "extends Quest\nFunction Setup()\nEndFunction\n",
             "Other.psc": f"extends Quest\nFunction Setup()\n{CALL}EndFunction\n"}), [])
 
+    def test_a_call_on_an_array_is_the_arrays_own(self):
+        """Clear empties the array, and Work's own Clear runs only for one of its entries."""
+        alias = f"extends ReferenceAlias\nWork[] Property Items Auto\n{LOAD}  {{}}.Clear()\nEndEvent\n"
+        work = f"extends Quest\nFunction Clear() DebugOnly\n{CALL}EndFunction\n"
+        for on in ("Items", "(Items as Work[])"):
+            self.assertEqual(self.found({"Alias.psc": alias.format(on), "Work.psc": work}), [])
+            self.assertEqual(run(self.tmp.name)[1]["findings"], [])
+        self.assertEqual(self.found({"Alias.psc": alias.format("Items[0]"), "Work.psc": work}),
+                         [("Work.psc", 3, "Alias.OnPlayerLoadGame > Work.Clear", "exact")])
+
     def test_a_call_on_an_unknown_type_is_followed_by_name(self):
         alias = f"extends ReferenceAlias\n{LOAD}  Q().Setup()\nEndEvent\nMine Function Q()\n  Return None\nEndFunction\n"
         mine = f"extends Quest\nFunction Setup()\n{CALL}EndFunction\n"
