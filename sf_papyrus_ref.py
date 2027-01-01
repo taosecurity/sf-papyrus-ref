@@ -883,57 +883,52 @@ def over_cached(checked, cached):
         m for m in checked["members"] if m["kind"] != "struct" and m["name"].lower() not in have]}
 
 
-def nearness(near, file):
-    """How near a file is to the file `near`, to compare copies of a script: how many parts the two paths share from their
-    start, then how few others there are. Nothing is nearer than the file itself."""
-    here, there = (re.split(r"[\\/]", x) for x in (near, file))
-    return sum(1 for _ in itertools.takewhile(lambda p: p[0] == p[1], zip(here, there))), -len(there)
+def place(path):
+    """Where a script stands: its folder, without the folders named Source and User, so a .psc stands beside its .pex."""
+    folder = os.path.dirname(os.path.normcase(os.path.abspath(path)))
+    return tuple(x for x in re.split(r"[\\/]", folder) if x.lower() not in ("source", "user"))
 
 
-def nearest(copies, near):
-    """Of a script's copies, [(file, declarations)], the one nearest to the file `near`, or the first of equals."""
-    return max(copies, key=lambda c: nearness(near, c[0]))
+def parent_of(s):
+    """A script's parent in lowercase. A .pex file names ScriptObject where the source names none."""
+    return (s["extends"] or "ScriptObject").lower()
+
+
+def declares(s):
+    """What a call can depend on in a script's declarations: its parent, each function's number of parameters, and flags."""
+    shape = {low: count for low, (_, count) in callable_shape(s["members"]).items()}
+    return parent_of(s), shape, {(m["name"].lower(), f) for m in s["members"] if m["name"].lower() in shape
+                                 for f in effective_source_flags(s, m) & {"betaonly", "debugonly"}}
 
 
 def known_copies(copies, cached, official):
-    """A script's checked copies, [(file, declarations)], with what else is known of them. Only a copy of one of the game's
-    own scripts (on the official list) gives way to the cache: any other can have changed since build-local read it. A
-    .pex file holds no flags. It gets those of its .psc file, to which no other .pex copy is nearer, or the cached ones."""
-    out, compiled = [], [c for c in copies if c[1].get("compiled")]
-    for file, d in copies:
+    """[(declarations, what declares gives)] for a script's checked copies, [(file, declarations, source text or "")], with
+    what else is known of them. Only a copy of one of the game's own scripts (on the official list) gives way to the cache:
+    any other can have changed since build-local read it. A .pex file holds no flags. It gets those of the .psc file that
+    stands in the same place, or else the cached ones."""
+    out = []
+    for file, d, text in copies:
         if d.get("compiled"):
-            source = [c for c in copies if not c[1].get("compiled") and nearest(compiled, c[0])[0] == file]
-            flags = nearest(source, file)[1] if source else cached
-            d = with_source_flags(d, flags) if flags else d
-        out.append((file, over_cached(d, cached) if cached and official else d))
+            source = next((s for f, s, t in copies if t and place(f) == place(file)), cached)
+            d = with_source_flags(d, source) if source else d
+        says = d
+        if text and len(copies) > 1:  # a full property's Get and Set are no functions of the script
+            says = pscread.read_declarations(pscread.without_properties(text))
+        out.append((over_cached(d, cached) if cached and official else d, declares(says)))
     return out
 
 
-class NearestCopies:
-    """Declarations by lowercase script name, as the file `near` sees them: of a script with more than one checked copy, it
-    is the nearest one."""
-
-    def __init__(self, scripts, copies, near):
-        self.scripts, self.copies, self.near, self.found = scripts, copies, near, {}
-
-    def get(self, key, default=None):
-        if key in self.copies and key not in self.found:
-            self.found[key] = nearest(self.copies[key], self.near)[1]
-        return self.found.get(key) or self.scripts.get(key, default)
-
-    def __contains__(self, key):
-        return key in self.scripts
-
-
-def script_files(path):
-    """The .psc and .pex files below a folder, or the one file given."""
-    if not os.path.isdir(path):
-        return [path]
-    files = []
-    for dirpath, dirs, names in os.walk(path):
-        dirs.sort()
-        files += [os.path.join(dirpath, n) for n in sorted(names) if n.lower().endswith((".psc", ".pex"))]
-    return files
+def script_files(*paths):
+    """The files given and the .psc and .pex files below the folders given, each one once, however its path is written."""
+    files = {}
+    for path in paths:
+        found = [] if os.path.isdir(path) else [path]
+        for dirpath, dirs, names in os.walk(path):
+            dirs.sort()
+            found += [os.path.join(dirpath, n) for n in sorted(names) if n.lower().endswith((".psc", ".pex"))]
+        for f in found:
+            files.setdefault(os.path.normcase(os.path.abspath(f)), f)
+    return list(files.values())
 
 
 def callable_shape(members):
@@ -963,15 +958,15 @@ def read_library(*paths, copies=None):
     script found both ways is read from its .psc file, which says which parameters have a default. not_used lists the
     other files that gave nothing: a second copy of a script, or a file without a script name; and a .pex file that
     declares other functions than the .psc file that was read. copies is a dict that gets every copy of each script, in the
-    order they were read: {lowercase script name: [(file, declarations)]}."""
-    files = [f for p in paths for f in script_files(p) if f.lower().endswith((".psc", ".pex"))]
+    order they were read: {lowercase script name: [(file, declarations, its source text or "")]}."""
+    files = [f for f in script_files(*paths) if f.lower().endswith((".psc", ".pex"))]
     scripts, errors, not_used, source, texts = {}, [], [], {}, {}
     for f in sorted(files, key=lambda x: x.lower().endswith(".pex")):
         try:
             with open(f, "rb") as fh:
                 data = fh.read()
             if f.lower().endswith(".pex"):
-                found = pex_declarations(data, f)
+                found, text = pex_declarations(data, f), ""
             else:
                 text = data.decode("utf-8-sig", "replace")
                 why = pscread.unreadable(text)
@@ -985,7 +980,7 @@ def read_library(*paths, copies=None):
         for d in found:
             key = d["name"].lower()
             if key and copies is not None:
-                copies.setdefault(key, []).append((f, d))
+                copies.setdefault(key, []).append((f, d, text))
             if not key:
                 not_used.append({"file": f, "reason": "no script name could be read from it"})
             elif key not in scripts:
@@ -1082,19 +1077,30 @@ class Checker:
         self.library_calls, self.untyped, self.library_findings = 0, [], []
         # scripts called that neither the library nor the official list has, and names that nothing known declares
         self.not_in_library = set()
-        self.known, self.copies = self, {}
+        self.known = self
+        # For a script with several checked files, {(file, lowercase name): that file's row of known_copies}, and the
+        # lowercase names of the scripts whose copies differ: the tool doesn't choose between those.
+        self.copies, self.differ = {}, set()
         if library is not None or checked:
             # What a check knows of scripts: the cache, the scripts being checked and the library, whose copy wins. checked
-            # is {lowercase script name: [(file, declarations)]}; seen_from picks the copy when there are several.
+            # is what read_library's copies gets.
             merged = Local(None, use=False)
-            checked = {key: known_copies(found, local.scripts.get(key), ref.script_name(key))
-                       for key, found in (checked or {}).items()}
-            merged.scripts = {**local.scripts, **{key: found[0][1] for key, found in checked.items()}}
-            self.copies = {key: found for key, found in checked.items() if len(found) > 1 and key not in (library or {})}
+            merged.scripts = dict(local.scripts)
+            for key, found in (checked or {}).items():
+                official = ref.script_name(key)
+                known = known_copies(found, local.scripts.get(key), official)
+                if len(found) > 1:
+                    self.copies.update({(file, key): row for (file, *_), row in zip(found, known)})
+                if all(says == known[0][1] for _, says in known):
+                    merged.scripts[key] = known[0][0]
+                else:
+                    self.differ.add(key)
+                    if not official:
+                        merged.scripts.pop(key, None)
             for key, s in (library or {}).items():
                 old = merged.scripts.get(key)
                 merged.scripts[key] = with_source_flags(s, old) if old and s.get("compiled") else s
-            self.merged, self.known = merged, Checker(ref, merged)
+            self.known = Checker(ref, merged)
         if library is not None:
             # indexed once: a run holds thousands of calls against them
             self.holders, self.declared = {}, {e["name"].lower() for e in ref.entries if e["kind"] != "struct"}
@@ -1108,13 +1114,35 @@ class Checker:
         self.allow = {x.strip().lower() for x in allow if x.strip()}
         self.creations, self.strict = creations, strict
 
-    def seen_from(self, path):
-        """What is known of scripts, for the calls in the checked file `path`: a call goes to the nearest copy."""
-        if not self.copies:
-            return self.known
-        local = Local(None, use=False)
-        local.scripts = NearestCopies(self.merged.scripts, self.copies, path)
-        return Checker(self.ref, local)
+    def own_function(self, path, own, chain, name):
+        """resolve's answer for a call on the checked file's own script when other copies of it differ: it means that file's
+        function. [] for any other call."""
+        key = own[0].lower()
+        if (chain[:1] != [own[0]] or key not in self.differ or key in (self.library or {})
+                or (path, key) not in self.copies):  # a file without a readable name has its file's name
+            return []
+        s = self.copies[path, key][0]
+        return [(s["name"], effective_source_flags(s, m), "exact") for m in s["members"]
+                if m["name"].lower() == name.lower() and m["kind"] != "struct"]
+
+    def copy_of(self, script, files, near, says):
+        """The one of a script's checked files that a call in the file near goes to, or None. A .psc and a .pex in one place
+        are one copy, and a call goes to the file of its own kind there. Copies that differ in their parent or functions, or
+        in what says gives for them, are not chosen between."""
+        def full(s):
+            return self.copies.get((s["where"], script.lower()), ("", ""))[1][:2], says(s)
+        places = {}
+        for s in files:
+            places.setdefault(place(s["where"]), []).append(s)
+        able = [s for group in places.values()
+                for s in [x for x in group if x["compiled"] == near["compiled"]] or group]
+        if any(full(s) != full(able[0]) for s in able[1:]):
+            self.differ.add(script.lower())
+            return None
+        return next((s for s in able if s["compiled"] == near["compiled"]), able[0] if able else None)
+
+    def not_known(self, script):
+        return f"{script} " + ("has copies in this run that differ" if script.lower() in self.differ else "was not found")
 
     def known_script(self, name):
         return bool(self.ref.script_name(name)) or name.lower() in self.local.scripts
@@ -1256,7 +1284,7 @@ class Checker:
         if not ours:  # one of the game's own scripts never leads to the library
             lost = [s for s in lost if not self.ref.script_name(s)]
         if lost:
-            self.not_typed(where, line, name, holders, f"the script {known.spelled(lost[0])} was not found")
+            self.not_typed(where, line, name, holders, f"the script {self.not_known(known.spelled(lost[0]))}")
             return
         if not ours:
             return
@@ -1280,10 +1308,14 @@ class Checker:
         """Note the lookups of every script that was read. A call without an object that no function of its own script
         answers goes to the nearest script in its line of parents that has one, when all of those are being checked. A
         .psc file's calls go to its parents' .psc files and a .pex file's to their .pex files, or to the other kind when
-        that is the only one: the two can differ, and the game runs the .pex. Of two copies, the first one read counts."""
-        first = {}
+        that is the only one: the two can differ, and the game runs the .pex. Copies that differ aren't followed."""
+        def lookups(s):
+            # A .pex keeps no defaults, and gets those of a .psc here. It has its functions in another order.
+            defaults = next((x["defaults"] for x in (s, *files[s["own"][0].lower()]) if x["defaults"]), {})
+            return sorted(str((*g[1:], defaults.get(g[1].lower()))).lower() for g in s["gets"])
+        files = {}
         for s in self.form_scripts:
-            first.setdefault((s["own"][0].lower(), s["compiled"]), s)
+            files.setdefault(s["own"][0].lower(), []).append(s)
             s["answers"] = {fn: [(s["where"], *site) for site in sites] for fn, sites in s["calls"].items()}
         for s in self.form_scripts:
             for fn, sites in s["outside"].items():
@@ -1291,7 +1323,7 @@ class Checker:
                 while at and fn not in at["names"] and at["own"][0].lower() not in seen:
                     seen.add(at["own"][0].lower())
                     parent = at["own"][1].lower()
-                    at = first.get((parent, s["compiled"])) or first.get((parent, not s["compiled"]))
+                    at = self.copy_of(parent, files.get(parent, []), s, lookups)
                 if at and fn in at["names"]:
                     at["answers"].setdefault(fn, []).extend((s["where"], *site) for site in sites)
         for s in self.form_scripts:
@@ -1340,7 +1372,7 @@ class Checker:
             self.forms_skipped.append({**row, "reason": f"its {what} is not a constant in this script"
                                                         + (f" (called through {through})" if through else "")})
             return
-        known = self.seen_from(where)
+        known = self.known
         checks = []  # each cast with the record types it takes, None when any, or why that is not known
         for cast in casts:
             if cast.lower() in BUILT_IN_TYPES - {"var"}:  # what follows is a cast of a number, text or Bool
@@ -1351,7 +1383,7 @@ class Checker:
             if chain and not takes:
                 takes = f"which record types {cast} can be is not known"
                 if not known.known_script(chain[-1]):
-                    takes += f", because {chain[-1]} was not found"
+                    takes += f", because {self.not_known(chain[-1])}"
             checks.append((cast, takes))
         self.form_calls.append((row, checks, sure))
 
@@ -1359,7 +1391,7 @@ class Checker:
         """Note one CastAs call. name is the script name it gives, or anything else when it isn't a constant."""
         name = name if isinstance(name, str) else None
         self.cast_as.append({"file": where, "line": line, "script": name,
-                             "found": None if name is None else self.known.known_script(name)})
+                             "found": None if name is None else self.known.known_script(name) or name.lower() in self.differ})
 
     def look_up_forms(self, plugins):
         """(findings, errors) for the noted calls. Each plugin is read once."""
@@ -1452,19 +1484,22 @@ class Checker:
         self.walked.setdefault(own[0].lower(), []).append({"where": where, "name": own[0], "extends": own[1],
                                                            "compiled": compiled, "names": names, "calls": by_function})
 
-    def copy_of(self, script, near):
-        """The checked file of this script that a call in the file near goes to, or None. Of several, it is one of the
-        same kind, .psc or .pex, and then the one in the nearest folder."""
-        def closeness(s):
-            return s["compiled"] == near["compiled"], nearness(near["where"], s["where"])
-        return max(self.walked.get(script.lower(), []), key=closeness, default=None)
+    def goes_on(self, script, near):
+        """The checked file of this script that a call in the file near goes to, or None: near itself when it is its own."""
+        def steps(s):  # an event of another object is Actor.OnInit in a .psc, and ::remote_Actor_OnInit in a .pex
+            return {(fn.removeprefix("::remote_").replace(".", "_"), name.lower(), on,
+                     *(x.lower() for x in chain if x.lower() in self.walked))
+                    for fn, calls in s["calls"].items() for _, name, on, chain in calls if name.lower() in self.leads}
+        if script.lower() == near["name"].lower():
+            return near
+        return self.copy_of(script, self.walked.get(script.lower(), []), near, steps)
 
     def line_of(self, s):
         """A checked script file, then its parents' files as far as they were checked."""
         out = []
         while s and s["name"].lower() not in {x["name"].lower() for x in out}:
             out.append(s)
-            s = self.copy_of(s["extends"], s)
+            s = self.goes_on(s["extends"], s)
         return out
 
     def goes_to(self, runs_on, here, name, on, chain):
@@ -1475,19 +1510,30 @@ class Checker:
         if on == "self" and (hit := among(runs_on)):
             return [hit], True
         if on == "parent":
-            hit = among(self.copy_of(here["extends"], here))
+            hit = among(self.goes_on(here["extends"], here))
             return [(runs_on, hit[1])] if hit else [], True
         for script in chain:
-            if hit := among(self.copy_of(script, here)):
+            at = self.goes_on(script, here)
+            if hit := among(at):
                 return [hit], True
+            if not at and script.lower() in self.walked:  # its copies differ, and one can have the function
+                return [], True
         if on == "self" or chain or name in self.ref.by_name:
             return [], True
-        by_name = [self.copy_of(x, here) for x, files in self.walked.items() if any(name in s["names"] for s in files)]
-        return [(s, s) for s in by_name if name in s["names"]], False
+        by_name = [self.goes_on(x, here) for x, files in self.walked.items() if any(name in s["names"] for s in files)]
+        return [(s, s) for s in by_name if s and name in s["names"]], False
 
     def repeat_registrations(self):
         """A finding for each call of REGISTERS that an event of COMES_AGAIN reaches, with the shortest way there through
         the functions of the checked scripts. A way by name only counts where no other leads."""
+        callers, self.leads, new = {}, set(), {REGISTERS}
+        for s in itertools.chain(*self.walked.values()):
+            for function, calls in s["calls"].items():
+                for _, name, *_ in calls:
+                    callers.setdefault(name.lower(), set()).add(function)
+        while new:  # the names of all functions that can lead to a registration
+            self.leads |= new
+            new = set().union(*(callers.get(name, ()) for name in new)) - self.leads
         found = {}
         for start in itertools.chain(*self.walked.values()):
             events = {}
@@ -1506,10 +1552,12 @@ class Checker:
                     seen.add((runs_on["where"], here["where"], function))
                     for line, name, on, chain in here["calls"].get(function, []):
                         low = name.lower()
+                        if low not in self.leads:
+                            continue
                         onto, exact = self.goes_to(runs_on, here, low, on, chain)
                         # The checked scripts can hold the game's own ScriptObject, whose function this is.
                         registers = low == REGISTERS and all(x["name"].lower() == "scriptobject" for _, x in onto)
-                        key = here["where"], line, has["where"], event
+                        key = here["where"], line, has["name"].lower(), event
                         if registers and (key not in found or typed and not found[key][0]):
                             found[key] = typed, self.repeat_finding(here["where"], line, COMES_AGAIN[m["event"].lower()],
                                                                     way, typed)
@@ -1532,8 +1580,7 @@ class Checker:
         # Find, Add, Clear ... on an array: its own functions, not those of what it holds.
         info["calls"] = [c for c in info["calls"] if not type_called_on(c).endswith("[]")]
         own = (info["name"] or os.path.splitext(os.path.basename(path))[0], info["extends"])
-        findings, known = [], self.seen_from(path)
-        self.known = known
+        findings, known = [], self.known
         if self.forms:
             constants, gets, own_calls, outside = pscread.read_constants(text), [], {}, {}
             for c in info["calls"]:
@@ -1572,16 +1619,16 @@ class Checker:
             if (kind == "self" or kind == "var" and val.lower() == own[0].lower()) and c["name"].lower() in info["own"]:
                 continue  # Name(), Self.Name() or OwnScript.Name(): the script's own function, not an official one
             chain = known.target_chain(own, c, path)
-            findings += self.judge(path, c["line"], c["name"], known.resolve(chain, c["name"]), c["loop"])
-            if self.library is not None:
+            mine = self.own_function(path, own, chain, c["name"])
+            findings += self.judge(path, c["line"], c["name"], mine or known.resolve(chain, c["name"]), c["loop"])
+            if self.library is not None and not mine:
                 lost_name = val.rstrip("[]") if kind == "var" and not chain else ""
                 self.library_call(path, c["line"], chain, c["name"], c["args"], own[0], lost_name=lost_name)
         return findings
 
     def check_pex(self, path, data):
         pex = pexread.read_pex(data, path)
-        findings, known = [], self.seen_from(path)
-        self.known = known
+        findings, known = [], self.known
         for obj in pex["objects"]:
             own = (obj["name"], obj["extends"])
             own_fns = {f["name"].lower() for f in obj["functions"]}
@@ -1644,9 +1691,10 @@ class Checker:
                         self.cast_as_call(path, where_line, values[0])
                     in_loop = any(a <= i <= b for a, b in loops)
                     chain = known.chain_of(on, own)
-                    findings += self.judge(path, where_line, name, known.resolve(chain, name), in_loop)
+                    mine = self.own_function(path, own, chain, name)
+                    findings += self.judge(path, where_line, name, mine or known.resolve(chain, name), in_loop)
                     passed = len(args) - (2 if op == "callparent" else 3)  # after the name, object and result
-                    if self.library is not None:
+                    if self.library is not None and not mine:
                         self.library_call(path, where_line, chain, name, passed, own[0])
             self.walk_later(path, own, True, {f["name"].lower(): f["name"] for f in obj["functions"]}, walk)
             if self.forms:
@@ -1654,9 +1702,8 @@ class Checker:
                                           "calls": own_calls, "outside": outside, "defaults": {}})
         return findings
 
-    def check_path(self, path):
-        """(findings, errors) for one file or a folder (searched below it) of .psc and .pex files."""
-        files = script_files(path)
+    def check_files(self, files):
+        """(findings, errors) for these .psc and .pex files."""
         findings, errors = [], []
         for f in files:
             log.debug("Checking %s", f)
@@ -1676,7 +1723,7 @@ class Checker:
                     errors.append(f"{f}: not a .psc or .pex file")
             except (OSError, pexread.PexError) as e:
                 errors.append(str(e) if isinstance(e, pexread.PexError) else f"{f}: {e.strerror or e}")
-        return findings, errors, len(files)
+        return findings, errors
 
 
 def cmd_check(ref, a):
@@ -1709,24 +1756,20 @@ def cmd_check(ref, a):
             print(one_line(f"Error: no readable .psc or .pex script in {folder}. Pass the folder that holds the "
                            "library's scripts."), file=sys.stderr)
             return 2
-    # A path that isn't there and a file that can't be read are reported below, when they are checked.
-    checked = {}
-    read_library(*(p for p in a.paths if os.path.exists(p)), copies=checked)
+    # A file that can't be read is reported below, when it is checked.
+    paths, checked = [p for p in a.paths if os.path.exists(p)], {}
+    errors += [f"{p}: not found" for p in a.paths if p not in paths]
+    read_library(*paths, copies=checked)
     ch = Checker(ref, a.local, allow, a.creations, a.strict, library, plugins is not None, checked)
-    findings, n = [], 0
-    for p in a.paths:
-        if not os.path.exists(p):
-            errors.append(f"{p}: not found")
-            continue
-        f, e, k = ch.check_path(p)
-        findings += f
-        errors += e
-        n += k
+    files = script_files(*paths)
+    findings, e = ch.check_files(files)
+    errors += e
     findings += ch.repeat_registrations() + ch.library_findings
     if plugins is not None:
         f, e = ch.look_up_forms(plugins)
         findings += f
         errors += e
+    differ = [{"script": checked[k][0][1]["name"], "files": [f for f, *_ in checked[k]]} for k in sorted(ch.differ) if k in checked]
     if a.json:
         extra = {} if library is None else {"library": os.path.abspath(folder), "library_scripts": len(library),
                                             "library_not_used": not_used,
@@ -1735,9 +1778,11 @@ def cmd_check(ref, a):
         if plugins is not None:
             extra.update(data_folder=os.path.abspath(a.plugins), forms_looked_up=[r for r, *_ in ch.form_calls],
                          forms_not_checked=ch.forms_skipped, cast_as=ch.cast_as)
-        out_json({**meta(ref), "files": n, "local_cache": a.local.path if a.local.doc else None,
-                  "findings": findings, "errors": errors, **extra})
+        out_json({**meta(ref), "files": len(files), "local_cache": a.local.path if a.local.doc else None,
+                  "findings": findings, "errors": errors, "copies_that_differ": differ, **extra})
     else:
+        def many(k, word):
+            return f"{k} {word}" + ("" if k == 1 else "s")
         for x in findings:
             low = "" if x["confidence"] == "exact" else f" [{x['confidence']}]"
             print(one_line(f"{x['file']}:{x['line']}: {x['severity']}: {x['message']}{low}"))
@@ -1753,12 +1798,15 @@ def cmd_check(ref, a):
             if x["script"] is None:
                 print(one_line(f"{x['file']}:{x['line']}: note: this CastAs call was not checked: its script name is not a "
                                "constant in this script"))
+        if differ:
+            more = f" and {len(differ) - 5} more" if len(differ) > 5 else ""
+            print(one_line(f"note: the run holds copies that differ of {many(len(differ), 'script')}: "
+                           f"{', '.join(x['script'] for x in differ[:5])}{more}. Calls on them were matched by name only or "
+                           "left out. Check one version of your mod at a time, with each .pex compiled from its .psc."))
         for e in errors:
             print(one_line(f"Error: {e}"), file=sys.stderr)
         errs = sum(x["severity"] == "error" for x in findings)
-        def many(k, word):
-            return f"{k} {word}" + ("" if k == 1 else "s")
-        print(f"It checked {many(n, 'file')} and found {many(errs, 'error')} and "
+        print(f"It checked {many(len(files), 'file')} and found {many(errs, 'error')} and "
               f"{many(len(findings) - errs, 'warning')}."
               + (f" {many(len(errors), 'file')} could not be read." if errors else ""))
         if library is not None:

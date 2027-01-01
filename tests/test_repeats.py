@@ -145,14 +145,6 @@ class Repeats(unittest.TestCase):
                                               f"Function Two()\n  One()\n{CALL}EndFunction\n"}),
                          [("A.psc", 10, "A.OnPlayerLoadGame > A.One > A.Two", "exact")])
 
-    def test_two_versions_of_a_mod_in_one_folder(self):
-        """A call goes to the script in the nearest folder, so the right version stays clean."""
-        alias = f"extends ReferenceAlias\nMine Property Work Auto\n{LOAD}  Work.Setup()\nEndEvent\n"
-        self.assertEqual(self.found({
-            "new/Alias.psc": alias, "new/Mine.psc": "extends Quest\nFunction Setup()\nEndFunction\n",
-            "old/Alias.psc": alias, "old/Mine.psc": f"extends Quest\nFunction Setup()\n{CALL}EndFunction\n"}),
-            [("old/Mine.psc", 3, "Alias.OnPlayerLoadGame > Mine.Setup", "exact")])
-
     def test_a_call_on_its_own_type_stays_in_its_file(self):
         self.assertEqual(self.found({
             "new/Mine.psc": "extends Quest\nFunction Setup()\nEndFunction\n",

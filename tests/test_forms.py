@@ -6,6 +6,7 @@ import importlib.util
 import io
 import json
 import os
+import shutil
 import struct
 import tempfile
 import unittest
@@ -247,12 +248,28 @@ class Forms(unittest.TestCase):
                 self.assertIn((mended, 3), [(x["file"], x["line"]) for x in doc["forms_looked_up"]])
                 # Each wrapper's own line says the same in both files.
                 self.assertEqual(len({x["reason"] for x in doc["forms_not_checked"] if x["line"] == 4}), 1)
-        with self.subTest("the README's limit: of two copies of a parent, the first one read counts"):
+        with self.subTest("two copies of a parent that differ: neither is followed"):
             old = os.path.join(self.tmp.name, "SfprBaseFetch.psc")
             with open(old, "w", encoding="utf-8") as f:
                 f.write("Scriptname SfprBaseFetch extends Quest\n")
-            self.assertEqual(looked(old, *files[".psc"])[0], [])
-            self.assertEqual(looked(*files[".psc"], old)[0], child)
+            for given in ((old, *files[".psc"]), (*files[".psc"], old)):
+                rows, doc = looked(*given)
+                self.assertEqual((rows, [x["script"] for x in doc["copies_that_differ"]]), ([], ["SfprBaseFetch"]))
+        with self.subTest("a .pex of an older source beside it: each kind goes to its own"):
+            folder = os.path.join(self.tmp.name, "both")
+            shutil.copytree(FIXTURES, folder, ignore=lambda _, found: [x for x in found if x[:-4] not in names])
+            with open(os.path.join(folder, "SfprBaseFetch.psc"), "a", encoding="utf-8") as f:
+                f.write("Function More()\nEndFunction\n")
+            self.assertEqual(looked(folder)[0], sorted(child * 2))
+        with self.subTest("the .psc files in one place and the .pex files in another"):
+            names += "SfprReturn", "SfprReturnChild"
+            together = sorted(looked(*(os.path.join(FIXTURES, n + ext) for ext in files for n in names))[0])
+            self.assertIn((5, "0x000801"), together)
+            for ext in files:
+                shutil.copytree(FIXTURES, os.path.join(self.tmp.name, "apart", ext[1:]),
+                                ignore=lambda _, found: [x for x in found if x[:-4] not in names or x[-4:] != ext])
+            rows, doc = looked(os.path.join(self.tmp.name, "apart"))
+            self.assertEqual((rows, doc["copies_that_differ"]), (together, []))
         with self.subTest("a parent that is not checked"):
             self.assertEqual(looked(files[".psc"][0], files[".psc"][2])[0], [])
 
