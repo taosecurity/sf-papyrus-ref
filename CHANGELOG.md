@@ -10,8 +10,10 @@
 
 ### Fixes
 
-- **`check`, `callers`, `html` and `build-local` read an event whose sender has a namespace**, such as `Event MyMod:Sender.OnReady(...)`. 0.4.1 has this bug: it skips the whole event without a word, so the calls in it are neither checked nor found.
-- **`check` uses the other scripts that it checks.** A call on one of your own scripts is matched to that script's own function. 0.4.1 has this gap without `--library`: it matches such a call by name only, so `Other.Trace("...")` on your own script with a `Trace` function gets the warning about `Debug.Trace`. Such false warnings are gone. A call of your own function that is marked `DebugOnly` in a parent script now gets that warning, which is an error with `--creations`.
+- **`check`, `callers`, `html` and `build-local` read an event whose sender has a namespace**, such as `Event MyMod:Sender.OnReady(...)`. 0.4.1 has this bug: in a `.psc` file it skips the whole event without a word, so the calls in it are neither checked nor found.
+- **`check` uses the other scripts that it checks.** A call on one of your own scripts is matched to that script's own function when the tool can tell the object's type. 0.4.1 has this gap without `--library`: it matches such a call by name only, so `Other.Trace("...")` on your own script with a `Trace` function gets the warning about `Debug.Trace`. Such false warnings are gone where the tool can tell the object's type. A call through a property that a parent script declares, a function's result or a chain such as `a.b.Trace()` is still matched by name and marked `[name only]`. A call of your own function that is marked `DebugOnly` in a parent script or another script of yours now gets that warning, which is an error with `--creations`.
+- **`check` judges your own scripts as they are now.** 0.4.1 has this bug when `build-local` has read one of your scripts: it goes by the flags that the script had then.
+- **`check` reads a `.pex` file that tests an array's type**, such as `akThings is Form[]`. 0.4.1 has this bug: it says `unknown value type 8`, checks nothing in that file and ends with exit code 2.
 
 ### Example
 

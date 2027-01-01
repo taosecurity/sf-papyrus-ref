@@ -271,7 +271,7 @@ sf-papyrus-ref check "C:\MyMod\Scripts\Source" --allow Debug.Trace
 The Example above shows its output on the bundled test script.
 
 - Give it files or folders (folders are searched below them), holding `.psc` sources or compiled `.pex` scripts.
-- Give it your mod's whole folder. It uses all the scripts there, so it can match a call on one of your own scripts to that script's own function, and follow calls from one script to another. When your folder has a copy of a game script that `build-local` has read, the flags of the game's own version count.
+- Give it your mod's whole folder. It uses all the scripts there, so it can match a call on one of your own scripts to that script's own function, and follow calls from one script to another. When it holds more than one copy of a script, such as two versions of your mod, a call goes to the copy nearest to the calling file. Your own scripts count as they are in the files you check, also when `build-local` has read an older version. For a copy of a game script on the official list that `build-local` has read, the flags of the game's own version count.
 - `--allow Script.Name` never reports that call. `--allow Debug.Trace` suits mods that log on purpose, because a Trace that vanishes on a console does no harm. Repeat the option, or separate names with commas.
 - `--creations` makes DebugOnly calls errors, except the Debug logging and on-screen calls (`Debug.Trace`, `Debug.TraceUser`, `Debug.OpenUserLog`, `Debug.Notification`, `Debug.MessageBox` and the like): consoles simply ignore those, so they stay warnings (as in `sf-mod-check release --profile creations`), and a mod that shows its messages behind a debug switch passes without `--allow`. Any other DebugOnly call, such as `Debug.QuitGame`, is an error. Use it before you publish to Bethesda Creations, where console players will run your mod.
 - `--json` writes the findings for a script or a build step.
@@ -290,8 +290,8 @@ tests\fixtures\SfprOptions.psc:14: warning: ScriptObject.RegisterForGameplayOpti
 It checked 1 file and found 0 errors and 1 warning.
 ```
 
-- It starts from the events `OnPlayerLoadGame` and `OnLocationChange`, a script's own or another object's (`Actor.OnPlayerLoadGame`), and follows the calls through the functions of the scripts you check. It doesn't start from other events, such as `OnLoad`, and doesn't follow a timer or a name in `CallFunction("Name")`.
-- It doesn't read the tests around a call. A call behind an `If` that lets it run only once gets the warning too. `--allow ScriptObject.RegisterForGameplayOptionChangedEvent` turns the warning off.
+- It starts from the events `OnPlayerLoadGame` and `OnLocationChange`, a script's own or another object's (`Actor.OnPlayerLoadGame`), and follows the calls through the functions of the scripts you check. It doesn't start from other events, such as `OnLoad`, and doesn't follow a timer, a name in `CallFunction("Name")` or a property's `Get` or `Set`. A call on a variable of a parent's type goes to the parent's function, not to that of a script that extends it.
+- It doesn't read the tests around a call. A call behind an `If` that lets it run only once gets the warning too. So does a script that calls `UnregisterForGameplayOptionChangedEvent` first: whether that removes every registration the save holds isn't known to us. `--allow ScriptObject.RegisterForGameplayOptionChangedEvent` turns the warning off.
 - `[name only]` means that the tool couldn't tell the type of an object on the way, and followed the function's name.
 
 ## check --library: will my script work with that version of a library?
@@ -382,7 +382,7 @@ The agent then has five read-only tools: `papyrus_lookup`, `papyrus_script`, `pa
 | `diff [--all]` | The official list against your sources | 0 done |
 | `html [--out <folder>] [--include-fragments]` | A browsable website of your Creation Kit's scripts | 0 done |
 | `compare <paths> [--all]` | `.psc` files against your Creation Kit's sources | 0 all identical, 1 some changed or not from the CK |
-| `check <paths> [--allow X] [--creations] [--strict] [--library <folder>] [--forms --data <folder>]` | BetaOnly, DebugOnly and Latent-in-loop calls, option changes registered at every load, and with the last two, library and ID errors | 0 no errors (warnings are printed), 1 errors found |
+| `check <paths> [--allow X] [--creations] [--strict] [--library <folder>] [--forms --data <folder>]` | BetaOnly, DebugOnly and Latent-in-loop calls, option changes registered at every load, and with `--library` or `--forms`, library and ID errors | 0 no errors (warnings are printed), 1 errors found |
 | `callers <Name or Script.Name> \| --quest <EditorID> [--sources <path>] [--show-source]` | What calls a function or uses a quest in your own sources | 0 some, 1 none |
 | `mcp` | Read-only MCP server on stdin and stdout | 0 when the client closes it |
 
@@ -405,7 +405,7 @@ The tool ships **no** text from the wiki, **no** signatures and **no** script so
 - A non-Auto property's `Get` and `Set` handlers are read as script members, so they show in `diff` and `script` for scripts with full properties. `check --library` also takes them for functions of the library's script. If that script has a real function named `Get` or `Set` too, a call of it can be held against the property's handler, and a right call can be an error.
 - After a string that isn't closed on its line, later line numbers are one too low. Such a script doesn't compile.
 - An explicit `Self.Name()` call also looks through the script's Import lines.
-- In `check` and `html`, array methods (`Find`, `Clear` and others) are looked up on the element type, not on Array. No wrong finding comes from it today, but the HTML call index can link such a call to the wrong script.
+- In `html`, array methods (`Find`, `Clear` and others) are looked up on the element type, not on Array, so the call index can link such a call to the wrong script.
 - The release zip's `sf-papyrus-ref.cmd` has LF line endings; cmd.exe runs it fine.
 - With `--strict`, an `--allow` entry for one script's function also hides a same-named function on other scripts.
 - A character the Windows console's code page can't show (such as Japanese text) is written as a `\uXXXX` escape, never a crash.
