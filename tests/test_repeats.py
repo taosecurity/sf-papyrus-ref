@@ -116,6 +116,12 @@ class Repeats(unittest.TestCase):
         self.assertEqual(self.found({"Alias.psc": alias, "Mine.psc": mine}),
                          [("Mine.psc", 3, "Alias.OnPlayerLoadGame > Mine.Setup", "name only")])
 
+    def test_a_way_of_known_types_wins_over_a_shorter_one_by_name(self):
+        alias = (f"extends ReferenceAlias\nMine Property Work Auto\n{LOAD}  Q().Setup()\n  Mid()\nEndEvent\n"
+                 "Function Mid()\n  Work.Setup()\nEndFunction\nMine Function Q()\n  Return None\nEndFunction\n")
+        self.assertEqual(self.found({"Alias.psc": alias, "Mine.psc": f"extends Quest\nFunction Setup()\n{CALL}EndFunction\n"}),
+                         [("Mine.psc", 3, "Alias.OnPlayerLoadGame > Alias.Mid > Mine.Setup", "exact")])
+
     def test_parents_and_children(self):
         """The event is the parent's. One child registers in its own Setup; the other calls its parent's."""
         self.assertEqual(self.found({

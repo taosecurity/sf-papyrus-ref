@@ -1487,8 +1487,8 @@ class Checker:
 
     def repeat_registrations(self):
         """A finding for each call of REGISTERS that an event of COMES_AGAIN reaches, with the shortest way there through
-        the functions of the checked scripts."""
-        findings, known = [], set()
+        the functions of the checked scripts. A way by name only counts where no other leads."""
+        found = {}
         for start in itertools.chain(*self.walked.values()):
             events = {}
             for s in self.line_of(start):
@@ -1498,22 +1498,25 @@ class Checker:
                 m = SENT_BY.fullmatch(has["names"][event])
                 sender = m["sent"] or m["sender"]
                 first = f"{has['name']}.{sender + '.' if sender else ''}{m['event']}"
-                steps, seen = [(start, has, event, [first], True)], set()
-                for runs_on, here, function, way, typed in steps:  # it grows as it goes: the shortest ways come first
+                steps, by_name, seen = [(start, has, event, [first], True)], [], set()
+                # Both lists grow as they go, so the shortest ways come first.
+                for runs_on, here, function, way, typed in itertools.chain(steps, by_name):
+                    if (runs_on["where"], here["where"], function) in seen:
+                        continue
+                    seen.add((runs_on["where"], here["where"], function))
                     for line, name, on, chain in here["calls"].get(function, []):
                         low = name.lower()
                         onto, exact = self.goes_to(runs_on, here, low, on, chain)
                         # The checked scripts can hold the game's own ScriptObject, whose function this is.
                         registers = low == REGISTERS and all(x["name"].lower() == "scriptobject" for _, x in onto)
-                        if registers and (here["where"], line, has["where"], event) not in known:
-                            known.add((here["where"], line, has["where"], event))
-                            findings += self.repeat_finding(here["where"], line, COMES_AGAIN[m["event"].lower()], way, typed)
+                        key = here["where"], line, has["where"], event
+                        if registers and (key not in found or typed and not found[key][0]):
+                            found[key] = typed, self.repeat_finding(here["where"], line, COMES_AGAIN[m["event"].lower()],
+                                                                    way, typed)
                         for next_on, there in onto:
-                            if (next_on["where"], there["where"], low) not in seen:
-                                seen.add((next_on["where"], there["where"], low))
-                                steps.append((next_on, there, low, way + [f"{there['name']}.{there['names'][low]}"],
-                                              typed and exact))
-        return findings
+                            (steps if typed and exact else by_name).append(
+                                (next_on, there, low, way + [f"{there['name']}.{there['names'][low]}"], typed and exact))
+        return list(itertools.chain(*(finding for _, finding in found.values())))
 
     def repeat_finding(self, where, line, when, way, typed):
         call = "ScriptObject.RegisterForGameplayOptionChangedEvent"
