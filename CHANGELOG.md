@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.5.0 (unreleased)
+
+`check` can report more than 0.4.1 does for the same scripts. Run your checks again.
+
+### New
+
+- **`check` warns when a script registers for option changes at every load.** Each call of `RegisterForGameplayOptionChangedEvent` adds one more registration, and the save keeps them all, so one option change then runs `OnGameplayOptionChanged` many times. The warning names the event and the functions on the way from it to the call. It follows calls from `OnPlayerLoadGame` and `OnLocationChange`, also from one of your scripts to another. `--allow ScriptObject.RegisterForGameplayOptionChangedEvent` turns it off.
+
+### Fixes
+
+- **`check`, `callers`, `html` and `build-local` read an event whose sender has a namespace**, such as `Event MyMod:Sender.OnReady(...)`. 0.4.1 has this bug: it skips the whole event without a word, so the calls in it are neither checked nor found.
+- **`check` uses the other scripts that it checks.** A call on one of your own scripts is matched to that script's own function. 0.4.1 has this gap without `--library`: it matches such a call by name only, so `Other.Trace("...")` on your own script with a `Trace` function gets the warning about `Debug.Trace`. Such false warnings are gone. A call of your own function that is marked `DebugOnly` in a parent script now gets that warning, which is an error with `--creations`.
+
+### Example
+
+The release zip holds this made-up script.
+
+    > sf-papyrus-ref check tests\fixtures\SfprOptions.psc
+    sf-papyrus-ref 0.5.0 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
+    tests\fixtures\SfprOptions.psc:14: warning: ScriptObject.RegisterForGameplayOptionChangedEvent is called again at every load of a save: SfprOptions.Actor.OnPlayerLoadGame > SfprOptions.Refresh. The save keeps every registration, so one option change then runs OnGameplayOptionChanged many times. Call it once, in OnQuestInit
+    It checked 1 file and found 0 errors and 1 warning.
+
 ## 0.4.1 (2026-12-22)
 
 A script that passed 0.4.0 can get an error from 0.4.1, because more of it is checked. Run your checks again.

@@ -14,7 +14,8 @@
   python -I sf_papyrus_ref.py compare <files or folders>      .psc files against your Creation Kit's sources:
                                                                identical, changed or not from the CK
   python -I sf_papyrus_ref.py check <files or folders>        BetaOnly, DebugOnly and Latent-in-a-loop calls in
-                                                               .psc or .pex scripts
+                                                               .psc or .pex scripts, and option changes
+                                                               registered at every load
   python -I sf_papyrus_ref.py callers <Name | Script.Name>    what calls a function in YOUR Creation Kit's sources
   python -I sf_papyrus_ref.py callers --quest <EditorID>      the scripts there that use a quest, and what they do
 
@@ -1926,6 +1927,8 @@ MCP_TOOLS = [
     {"name": "papyrus_check",
      "description": "Check .psc or .pex files (or folders) for BetaOnly calls (errors), DebugOnly calls "
                     "(warnings; errors when creations=true, for console players, except Debug.Trace, Debug.Notification and Debug.MessageBox) and Latent calls inside loops. "
+                    "Also warns when RegisterForGameplayOptionChangedEvent runs again at every load of a save or "
+                    "change of location. "
                     "With library, also report calls that don't fit that version of another author's script "
                     "library. With forms_data, also look up the constant IDs given to Game.GetFormFromFile in the "
                     "plugins they name (missing, deleted or the wrong type for the cast), and list in cast_as "
@@ -2185,7 +2188,8 @@ def parser():
     p.add_argument("paths", nargs="+", help=".psc files, folders or zips")
     p.add_argument("--sources", help="a folder of .psc files or the CK's ContentResources.zip (default: found)")
     p.add_argument("--all", action="store_true", help="also list the identical files")
-    p = sub.add_parser("check", parents=[common], help="find BetaOnly, DebugOnly and Latent-in-loop calls")
+    p = sub.add_parser("check", parents=[common], help="find BetaOnly, DebugOnly and Latent-in-loop calls, and option "
+                                                                 "changes registered at every load")
     p.add_argument("paths", nargs="+", help=".psc or .pex files, or folders searched below them")
     p.add_argument("--allow", action="append", metavar="SCRIPT.NAME",
                    help="calls never reported, for example Debug.Trace (repeat, or separate with commas)")

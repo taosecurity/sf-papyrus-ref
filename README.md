@@ -44,6 +44,7 @@ It checked 1 file and found 1 error and 3 warnings.
   - **BetaOnly** calls, as errors. They are meant for Bethesda's beta builds and should never ship.
   - **DebugOnly** calls, as warnings, or as errors with `--creations` (except the Debug logging and on-screen calls (`Debug.Trace`, `Debug.TraceUser`, `Debug.Notification`, `Debug.MessageBox` and the like), which stay warnings). These calls do nothing in release builds on Xbox and PlayStation, so a `Debug.Notification` or `Debug.MessageBox` that the player should see is invisible on a console.
   - **Latent** calls inside a `While` loop, as warnings. The script waits for each one to finish on every pass.
+  - **Option changes registered again at every load**, as a warning: a `RegisterForGameplayOptionChangedEvent` call that runs at every load of a save or every change of location.
   - With `--library`, calls that don't fit one version of another author's script library.
   - With `--forms`, `GetFormFromFile` IDs that the named plugin doesn't hold, has deleted or holds as another kind of record than the script casts to, and `CastAs` script names that no known script has.
 - **It finds what calls a function.** `callers` searches your own copy of the game's scripts for the calls of a function, or the uses of a quest.
@@ -270,12 +271,28 @@ sf-papyrus-ref check "C:\MyMod\Scripts\Source" --allow Debug.Trace
 The Example above shows its output on the bundled test script.
 
 - Give it files or folders (folders are searched below them), holding `.psc` sources or compiled `.pex` scripts.
+- Give it your mod's whole folder. It uses all the scripts there, so it can match a call on one of your own scripts to that script's own function, and follow calls from one script to another. When your folder has a copy of a game script that `build-local` has read, the flags of the game's own version count.
 - `--allow Script.Name` never reports that call. `--allow Debug.Trace` suits mods that log on purpose, because a Trace that vanishes on a console does no harm. Repeat the option, or separate names with commas.
 - `--creations` makes DebugOnly calls errors, except the Debug logging and on-screen calls (`Debug.Trace`, `Debug.TraceUser`, `Debug.OpenUserLog`, `Debug.Notification`, `Debug.MessageBox` and the like): consoles simply ignore those, so they stay warnings (as in `sf-mod-check release --profile creations`), and a mod that shows its messages behind a debug switch passes without `--allow`. Any other DebugOnly call, such as `Debug.QuitGame`, is an error. Use it before you publish to Bethesda Creations, where console players will run your mod.
 - `--json` writes the findings for a script or a build step.
 - A finding marked `[name only]` was matched by its name alone, because the tool could not tell the object's type. Run `build-local` for exact matches. `--strict` also reports names that only some scripts flag.
 - It is a light reader, not a compiler. The Papyrus compiler stays the final judge of whether a script is correct.
 - A `.psc` script with a `Struct` line without a readable name, a `Struct` with no `EndStruct`, or a `;/` comment that is never closed can't be read. `check` says so with the file and the line, gives no findings for that script and ends with exit code 2. A `{` doc comment that is never closed isn't noticed, and what comes after it is skipped without a word. The compiler refuses such a script.
+
+### Option changes registered at every load
+
+Each call of `RegisterForGameplayOptionChangedEvent` adds one more registration, and the save keeps them all. A script that calls it at every load is then told many times about one change of an option. `check` warns about such a call and shows the way there:
+
+```
+> sf-papyrus-ref check tests\fixtures\SfprOptions.psc
+sf-papyrus-ref 0.4.1 by Richard Bejtlich - MIT - https://github.com/taosecurity/sf-papyrus-ref
+tests\fixtures\SfprOptions.psc:14: warning: ScriptObject.RegisterForGameplayOptionChangedEvent is called again at every load of a save: SfprOptions.Actor.OnPlayerLoadGame > SfprOptions.Refresh. The save keeps every registration, so one option change then runs OnGameplayOptionChanged many times. Call it once, in OnQuestInit
+It checked 1 file and found 0 errors and 1 warning.
+```
+
+- It starts from the events `OnPlayerLoadGame` and `OnLocationChange`, a script's own or another object's (`Actor.OnPlayerLoadGame`), and follows the calls through the functions of the scripts you check. It doesn't start from other events, such as `OnLoad`, and doesn't follow a timer or a name in `CallFunction("Name")`.
+- It doesn't read the tests around a call. A call behind an `If` that lets it run only once gets the warning too. `--allow ScriptObject.RegisterForGameplayOptionChangedEvent` turns the warning off.
+- `[name only]` means that the tool couldn't tell the type of an object on the way, and followed the function's name.
 
 ## check --library: will my script work with that version of a library?
 
@@ -365,7 +382,7 @@ The agent then has five read-only tools: `papyrus_lookup`, `papyrus_script`, `pa
 | `diff [--all]` | The official list against your sources | 0 done |
 | `html [--out <folder>] [--include-fragments]` | A browsable website of your Creation Kit's scripts | 0 done |
 | `compare <paths> [--all]` | `.psc` files against your Creation Kit's sources | 0 all identical, 1 some changed or not from the CK |
-| `check <paths> [--allow X] [--creations] [--strict] [--library <folder>] [--forms --data <folder>]` | BetaOnly, DebugOnly and Latent-in-loop calls, and with the last two, library and ID errors | 0 no errors (warnings are printed), 1 errors found |
+| `check <paths> [--allow X] [--creations] [--strict] [--library <folder>] [--forms --data <folder>]` | BetaOnly, DebugOnly and Latent-in-loop calls, option changes registered at every load, and with the last two, library and ID errors | 0 no errors (warnings are printed), 1 errors found |
 | `callers <Name or Script.Name> \| --quest <EditorID> [--sources <path>] [--show-source]` | What calls a function or uses a quest in your own sources | 0 some, 1 none |
 | `mcp` | Read-only MCP server on stdin and stdout | 0 when the client closes it |
 

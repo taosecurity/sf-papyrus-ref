@@ -6,6 +6,8 @@ import importlib.util
 import io
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -122,6 +124,17 @@ class Repeats(unittest.TestCase):
     def test_allow(self):
         self.assertEqual(self.found({"A.psc": f"extends Quest\n{LOAD}{CALL}EndEvent\n"}, "--allow",
                                     "ScriptObject.RegisterForGameplayOptionChangedEvent"), [])
+
+
+    def test_the_readme_example(self):
+        """README.md shows what the tool prints for the fixture that the release zip holds."""
+        path = os.path.join("tests", "fixtures", "SfprOptions.psc")
+        ran = subprocess.run([sys.executable, "-I", "sf_papyrus_ref.py", "check", path, "--no-local"], cwd=ROOT,
+                             capture_output=True, text=True, encoding="utf-8")
+        with open(os.path.join(ROOT, "README.md"), encoding="utf-8") as f:
+            shown = f.read().split("> sf-papyrus-ref check tests\\fixtures\\SfprOptions.psc\n")[1].split("```")[0]
+        printed = ran.stdout.split("Tip: ")[0].replace(path, "tests\\fixtures\\SfprOptions.psc")
+        self.assertEqual(ran.stderr + printed, shown)
 
 
 if __name__ == "__main__":
