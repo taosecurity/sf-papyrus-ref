@@ -1,0 +1,128 @@
+# SPDX-License-Identifier: MIT
+# SPDX-FileCopyrightText: 2026 Richard Bejtlich
+"""Tests for the repeat-registration rule of check, on made-up scripts. Run: python -I -m unittest discover -s tests"""
+import contextlib
+import importlib.util
+import io
+import json
+import os
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+FIXTURES = os.path.join(ROOT, "tests", "fixtures")
+spec = importlib.util.spec_from_file_location("sf_papyrus_ref", os.path.join(ROOT, "sf_papyrus_ref.py"))
+ref_mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(ref_mod)
+
+CALL = "  RegisterForGameplayOptionChangedEvent()\n"
+LOAD = "Event OnPlayerLoadGame()\n"
+
+
+def run(*argv):
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = ref_mod.main(["check", *argv, "--quiet", "--no-local", "--json"])
+    return code, json.loads(out.getvalue())
+
+
+class Repeats(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def found(self, files, *options):
+        """[(file, line, the way there, confidence)] for made-up scripts: {file name: text after its Scriptname}."""
+        for rel, text in files.items():
+            path = os.path.join(self.tmp.name, *rel.split("/"))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(f"Scriptname {os.path.basename(rel)[:-4]} {text}")
+        code, j = run(self.tmp.name, *options)
+        self.assertEqual((code, j["errors"]), (0, []))
+        return [(os.path.relpath(x["file"], self.tmp.name).replace("\\", "/"), x["line"],
+                 x["message"].partition(": ")[2].partition(". The save")[0], x["confidence"])
+                for x in j["findings"] if x["rule"] == "repeat-registration"]
+
+    def test_source_and_compiled_script_give_the_same_answer(self):
+        """SfprOptions registers once in OnQuestInit, which is right, and again in Refresh, which two events reach.
+        SfprOptionsAlias has a Start of its own, and calls Quest.Start."""
+        ways = [(14, "load of a save", "SfprOptions.Actor.OnPlayerLoadGame > SfprOptions.Refresh"),
+                (14, "change of location", "SfprOptionsAlias.OnLocationChange > SfprOptionsAlias.Tell > SfprOptions.Refresh")]
+        for kind in (".psc", ".pex"):
+            code, j = run(*(os.path.join(FIXTURES, n + kind) for n in ("SfprOptions", "SfprOptionsAlias")))
+            self.assertEqual(code, 0)
+            self.assertEqual([(x["line"], x["message"]) for x in j["findings"]], [
+                (line, f"ScriptObject.RegisterForGameplayOptionChangedEvent is called again at every {when}: {way}. The "
+                       "save keeps every registration, so one option change then runs OnGameplayOptionChanged many times. "
+                       "Call it once, in OnQuestInit") for line, when, way in ways])
+            self.assertEqual({(x["severity"], x["confidence"]) for x in j["findings"]}, {("warning", "exact")})
+
+    def test_an_old_compiled_script_beside_a_right_source_is_found(self):
+        with open(os.path.join(FIXTURES, "SfprOptions.pex"), "rb") as f, \
+                open(os.path.join(self.tmp.name, "SfprOptions.pex"), "wb") as out:
+            out.write(f.read())
+        right = {"SfprOptions.psc": f"extends Quest\nEvent OnQuestInit()\n{CALL}EndEvent\n"}
+        self.assertEqual([x[0] for x in self.found(right)], ["SfprOptions.pex"])
+
+    def test_once_at_the_start_is_right(self):
+        self.assertEqual(self.found({"A.psc": f"extends Quest\nEvent OnQuestInit()\n{CALL}EndEvent\n"
+                                              "Event Actor.OnPlayerLoadGame(Actor akSender)\n"
+                                              f"  ;{CALL}  UnregisterForGameplayOptionChangedEvent()\nEndEvent\n"}), [])
+
+    def test_only_the_event_itself_counts(self):
+        self.assertEqual(self.found({"A.psc": f"extends Quest\nFunction HandleOnPlayerLoadGame()\n{CALL}EndFunction\n"}), [])
+
+    def test_a_call_goes_to_the_script_of_its_type(self):
+        """Other has a Setup too, and nothing that comes again calls it."""
+        self.assertEqual(self.found({
+            "Alias.psc": f"extends ReferenceAlias\nMine Property Work Auto\n{LOAD}  Work.Setup()\nEndEvent\n",
+            "Mine.psc": "extends Quest\nFunction Setup()\nEndFunction\n",
+            "Other.psc": f"extends Quest\nFunction Setup()\n{CALL}EndFunction\n"}), [])
+
+    def test_a_call_on_an_unknown_type_is_followed_by_name(self):
+        alias = f"extends ReferenceAlias\n{LOAD}  Q().Setup()\nEndEvent\nMine Function Q()\n  Return None\nEndFunction\n"
+        mine = f"extends Quest\nFunction Setup()\n{CALL}EndFunction\n"
+        self.assertEqual(self.found({"Alias.psc": alias, "Mine.psc": mine}),
+                         [("Mine.psc", 3, "Alias.OnPlayerLoadGame > Mine.Setup", "name only")])
+
+    def test_parents_and_children(self):
+        """The event is the parent's. One child registers in its own Setup; the other calls its parent's."""
+        self.assertEqual(self.found({
+            "Base.psc": f"extends Quest\n{LOAD}  Setup()\nEndEvent\nFunction Setup()\nEndFunction\n"
+                        f"Function Again()\n{CALL}EndFunction\n",
+            "ChildA.psc": f"extends Base\nFunction Setup()\n{CALL}EndFunction\n",
+            "ChildB.psc": "extends Base\nFunction Setup()\n  Parent.Setup()\n  Parent.Again()\nEndFunction\n"}),
+            [("ChildA.psc", 3, "Base.OnPlayerLoadGame > ChildA.Setup", "exact"),
+             ("Base.psc", 8, "Base.OnPlayerLoadGame > ChildB.Setup > Base.Again", "exact")])
+
+    def test_global_functions_and_imports(self):
+        tools = f"Hidden\nFunction Begin(Mine akWork) Global\n  akWork.Setup()\nEndFunction\n"
+        mine = f"extends Quest\nFunction Setup()\n{CALL}EndFunction\n"
+        for call, line in (("Tools.Begin(None)", ""), ("Begin(None)", "Import Tools\n")):
+            self.assertEqual(self.found({"Tools.psc": tools, "Mine.psc": mine, "Alias.psc":
+                                         f"extends ReferenceAlias\n{line}{LOAD}  {call}\nEndEvent\n"}),
+                             [("Mine.psc", 3, "Alias.OnPlayerLoadGame > Tools.Begin > Mine.Setup", "exact")])
+
+    def test_functions_that_call_each_other_end(self):
+        self.assertEqual(self.found({"A.psc": f"extends Quest\n{LOAD}  One()\nEndEvent\nFunction One()\n  Two()\nEndFunction\n"
+                                              f"Function Two()\n  One()\n{CALL}EndFunction\n"}),
+                         [("A.psc", 10, "A.OnPlayerLoadGame > A.One > A.Two", "exact")])
+
+    def test_two_versions_of_a_mod_in_one_folder(self):
+        """A call goes to the script in the nearest folder, so the right version stays clean."""
+        alias = f"extends ReferenceAlias\nMine Property Work Auto\n{LOAD}  Work.Setup()\nEndEvent\n"
+        self.assertEqual(self.found({
+            "new/Alias.psc": alias, "new/Mine.psc": "extends Quest\nFunction Setup()\nEndFunction\n",
+            "old/Alias.psc": alias, "old/Mine.psc": f"extends Quest\nFunction Setup()\n{CALL}EndFunction\n"}),
+            [("old/Mine.psc", 3, "Alias.OnPlayerLoadGame > Mine.Setup", "exact")])
+
+    def test_allow(self):
+        self.assertEqual(self.found({"A.psc": f"extends Quest\n{LOAD}{CALL}EndEvent\n"}, "--allow",
+                                    "ScriptObject.RegisterForGameplayOptionChangedEvent"), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

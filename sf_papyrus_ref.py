@@ -43,6 +43,7 @@ import collections
 import datetime
 import difflib
 import importlib.util
+import itertools
 import json
 import logging
 import os
@@ -830,7 +831,16 @@ RULES = {
     "betaonly": ("error", "is BetaOnly: it is meant for beta builds and should never ship"),
     "debugonly": ("warning", "is DebugOnly: it does nothing in release builds on Xbox and PlayStation"),
     "latent-loop": ("warning", "is Latent and is called inside a loop: each pass waits for it to finish"),
+    "repeat-registration": ("warning", "is called again at every {when}: {way}. The save keeps every registration, so "
+                            "one option change then runs OnGameplayOptionChanged many times. Call it once, in "
+                            "OnQuestInit"),
 }
+# The events that come again and again in one playthrough, and what each one comes with. The name in front is that of the
+# sender of a remote event, which a .pex file spells ::remote_Actor_OnPlayerLoadGame.
+COMES_AGAIN = {"onplayerloadgame": "load of a save", "onlocationchange": "change of location"}
+SENT_BY = re.compile(rf"(?i)(?:(?:::remote_)?(?P<sender>(?:{pscread.IDENT}:)*{pscread.IDENT}?)[._])?"
+                     rf"(?P<event>{'|'.join(COMES_AGAIN)})")
+REGISTERS = "registerforgameplayoptionchangedevent"
 # DebugOnly calls that only do nothing on consoles. With --creations they stay warnings; any other DebugOnly call
 # (QuitGame, ExecuteConsole, SetGodMode ...) is an error. sf-mod-check's creations-debug rule warns about the same
 # on-screen calls and does not report Debug.Trace. The logging calls (the Trace family and the user-log calls) are
@@ -1018,6 +1028,7 @@ class Checker:
         self.forms, self.form_calls, self.forms_skipped = forms, [], []
         self.form_scripts = []  # for --forms: each checked script's lookups and calls, judged after all are read
         self.cast_as = []  # for --forms: the CastAs calls, with the script each one names and whether it is known
+        self.walked = {}  # for repeat_registrations: {lowercase script name: [each file of it, with its calls]}
         self.library = library  # {lowercase script name: declarations} from --library, or None
         self.library_calls, self.untyped, self.library_findings = 0, [], []
         # scripts called that neither the library nor the official list has, and names that nothing known declares
@@ -1370,6 +1381,87 @@ class Checker:
             log.debug("%s:%d: type of %s not known; matching %s by name", where, call["line"], base, call["name"])
         return []
 
+    def walk_later(self, where, own, compiled, names, calls):
+        """Note one script's functions and calls for repeat_registrations. names: {lowercase name: as written}, and calls:
+        [(function, line, name, on, chain)], where on is "self", "parent", or "other" for any other object, and chain is
+        that object's type chain ([] when not known). A "self" call has the Import lines there."""
+        by_function = {}
+        for function, *call in calls:
+            by_function.setdefault(function.lower(), []).append(call)
+        self.walked.setdefault(own[0].lower(), []).append({"where": where, "name": own[0], "extends": own[1],
+                                                           "compiled": compiled, "names": names, "calls": by_function})
+
+    def copy_of(self, script, near):
+        """The checked file of this script that a call in the file near goes to, or None. Of several, it is one of the
+        same kind, .psc or .pex, and then the one in the nearest folder."""
+        def closeness(s):
+            here, there = (re.split(r"[\\/]", x["where"]) for x in (near, s))
+            same = next((i for i, (a, b) in enumerate(zip(here, there)) if a != b), 0)
+            return s["compiled"] == near["compiled"], same
+        return max(self.walked.get(script.lower(), []), key=closeness, default=None)
+
+    def line_of(self, s):
+        """A checked script file, then its parents' files as far as they were checked."""
+        out = []
+        while s and s["name"].lower() not in {x["name"].lower() for x in out}:
+            out.append(s)
+            s = self.copy_of(s["extends"], s)
+        return out
+
+    def goes_to(self, runs_on, here, name, on, chain):
+        """([(the script file the called function runs on, the file that has it)], whether the call was typed) for a call in
+        the file here, whose function runs on the script of the file runs_on. [] when no checked script has the function."""
+        def among(s):
+            return next(((s, x) for x in self.line_of(s) if name in x["names"]), None)
+        if on == "self" and (hit := among(runs_on)):
+            return [hit], True
+        if on == "parent":
+            hit = among(self.copy_of(here["extends"], here))
+            return [(runs_on, hit[1])] if hit else [], True
+        for script in chain:
+            if hit := among(self.copy_of(script, here)):
+                return [hit], True
+        if on == "self" or chain or name in self.ref.by_name:
+            return [], True
+        by_name = [self.copy_of(x, here) for x, files in self.walked.items() if any(name in s["names"] for s in files)]
+        return [(s, s) for s in by_name if name in s["names"]], False
+
+    def repeat_registrations(self):
+        """A finding for each call of REGISTERS that an event of COMES_AGAIN reaches, with the shortest way there through
+        the functions of the checked scripts."""
+        findings, known = [], set()
+        for start in itertools.chain(*self.walked.values()):
+            events = {}
+            for s in self.line_of(start):
+                for name in filter(SENT_BY.fullmatch, s["names"]):
+                    events.setdefault(name, s)
+            for event, has in events.items():
+                m = SENT_BY.fullmatch(has["names"][event])
+                first = f"{has['name']}.{m['sender'] + '.' if m['sender'] else ''}{m['event']}"
+                steps, seen = [(start, has, event, [first], True)], set()
+                for runs_on, here, function, way, typed in steps:  # it grows as it goes: the shortest ways come first
+                    for line, name, on, chain in here["calls"].get(function, []):
+                        low = name.lower()
+                        onto, exact = self.goes_to(runs_on, here, low, on, chain)
+                        if low == REGISTERS and not onto and (here["where"], line, has["where"], event) not in known:
+                            known.add((here["where"], line, has["where"], event))
+                            findings += self.repeat_finding(here["where"], line, COMES_AGAIN[m["event"].lower()], way, typed)
+                        for next_on, there in onto:
+                            if (next_on["where"], there["where"], low) not in seen:
+                                seen.add((next_on["where"], there["where"], low))
+                                steps.append((next_on, there, low, way + [f"{there['name']}.{there['names'][low]}"],
+                                              typed and exact))
+        return findings
+
+    def repeat_finding(self, where, line, when, way, typed):
+        call = "ScriptObject.RegisterForGameplayOptionChangedEvent"
+        if call.lower() in self.allow:
+            return []
+        severity, text = RULES["repeat-registration"]
+        return [{"file": where, "line": line, "call": call, "rule": "repeat-registration", "severity": severity,
+                 "confidence": "exact" if typed else "name only",
+                 "message": f"{call} {text.format(when=when, way=' > '.join(way))}"}]
+
     def check_psc(self, path, text):
         info = pscread.read_calls(text)
         own = (info["name"] or os.path.splitext(os.path.basename(path))[0], info["extends"])
@@ -1394,6 +1486,11 @@ class Checker:
                     self.cast_as_call(path, c["line"], values[0])
             self.form_scripts.append({"where": path, "own": own, "compiled": False, "names": info["own"], "gets": gets,
                                       "calls": own_calls, "outside": outside, "defaults": info["defaults"]})
+        self.walk_later(path, own, False, {**{n: n for n in info["own"]},
+                                           **{c["function"].lower(): c["function"] for c in info["calls"]}},
+                        [(c["function"], c["line"], c["name"], c["target"][0] if c["target"][0] in ("self", "parent") else
+                          "other", info["imports"] if c["target"][0] == "self" else known.target_chain(own, c, path))
+                         for c in info["calls"]])
         for c in info["calls"]:
             kind, val = c["target"]
             if kind == "self" and c["target"] == ("self", "") and c["name"].lower() not in info["own"]:
@@ -1421,6 +1518,7 @@ class Checker:
             own = (obj["name"], obj["extends"])
             own_fns = {f["name"].lower() for f in obj["functions"]}
             gets, own_calls, outside = [], {}, {}
+            walk = []
             for fn in obj["functions"]:
                 types = {k.lower(): v for k, v in list(obj["properties"].items()) + list(obj["variables"].items())}
                 types.update({n.lower(): t for n, t in fn["params"] + fn["locals"]})
@@ -1446,6 +1544,11 @@ class Checker:
                               else obj["constants"].get(v.lower(), (k, None))[1] for k, v in args[3:]] if self.forms else []
                     then = casts_after(fn["code"], i, types) if self.forms and op != "callparent" else ([], None)
                     site = (where_line, values, False, then[0])
+                    called, target = (args[1][1], args[0][1]) if op == "callstatic" else (args[0][1], args[1][1])
+                    on = ("parent" if op == "callparent" else "self" if op == "callmethod" and str(target).lower() == "self"
+                          else "other")
+                    typed = target if op == "callstatic" else types.get(str(target).lower(), "") if on == "other" else ""
+                    walk.append((fn["name"], where_line, called, on, known.chain_of(typed, own)))
                     if op == "callstatic":
                         if args[0][1].lower() == own[0].lower() and args[1][1].lower() in own_fns:
                             own_calls.setdefault(args[1][1].lower(), []).append(site)
@@ -1477,6 +1580,7 @@ class Checker:
                     passed = len(args) - (2 if op == "callparent" else 3)  # after the name, object and result
                     if self.library is not None:
                         self.library_call(path, where_line, chain, name, passed, own[0])
+            self.walk_later(path, own, True, {f["name"].lower(): f["name"] for f in obj["functions"]}, walk)
             if self.forms:
                 self.form_scripts.append({"where": path, "own": own, "compiled": True, "names": own_fns, "gets": gets,
                                           "calls": own_calls, "outside": outside, "defaults": {}})
@@ -1549,7 +1653,7 @@ def cmd_check(ref, a):
         findings += f
         errors += e
         n += k
-    findings += ch.library_findings
+    findings += ch.repeat_registrations() + ch.library_findings
     if plugins is not None:
         f, e = ch.look_up_forms(plugins)
         findings += f
